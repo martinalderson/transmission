@@ -1,309 +1,254 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <interface domain="transmission-gtk">
   <requires lib="gtk" version="4.0"/>
-  <object class="GtkDialog" id="MakeDialog">
+  <requires lib="libadwaita" version="1.7"/>
+  <object class="AdwDialog" id="MakeDialog">
     <property name="title" translatable="yes">New Torrent</property>
-    <child internal-child="content_area">
-      <object class="GtkBox" id="dialog_layout">
-        <property name="orientation">vertical</property>
-        <property name="spacing">6</property>
-        <property name="css-classes">tr-dialog-content</property>
-        <property name="vexpand">1</property>
-        <child>
-          <object class="GtkBox" id="dialog_content_layout">
-            <property name="orientation">vertical</property>
-            <property name="spacing">6</property>
-            <child>
-              <object class="GtkFrame">
-                <child type="label">
-                  <object class="GtkLabel" id="files_section_label">
-                    <property name="label" translatable="yes">Files</property>
-                    <attributes>
-                      <attribute name="weight" value="bold"/>
-                    </attributes>
-                  </object>
-                </child>
-                <child>
-                  <object class="GtkGrid" id="files_section_layout">
-                    <property name="row-spacing">6</property>
-                    <property name="column-spacing">12</property>
-                    <child>
-                      <object class="GtkLabel" id="destination_label">
-                        <property name="label" translatable="yes">Sa_ve to:</property>
-                        <property name="use-underline">1</property>
-                        <property name="mnemonic-widget">destination_button</property>
-                        <property name="xalign">0</property>
-                        <layout>
-                          <property name="column">0</property>
-                          <property name="row">0</property>
-                        </layout>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="gtkmm__CustomObject_10PathButton" id="destination_button">
-                        <property name="hexpand">1</property>
-                        <property name="action">select-folder</property>
-                        <layout>
-                          <property name="column">1</property>
-                          <property name="row">0</property>
-                        </layout>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkCheckButton" id="source_folder_radio">
-                        <property name="label" translatable="yes">Source F_older:</property>
-                        <property name="valign">center</property>
-                        <property name="use-underline">1</property>
-                        <property name="active">1</property>
-                        <layout>
-                          <property name="column">0</property>
-                          <property name="row">1</property>
-                        </layout>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="gtkmm__CustomObject_10PathButton" id="source_folder_button">
-                        <property name="sensitive" bind-source="source_folder_radio" bind-property="active" bind-flags="sync-create">0</property>
-                        <property name="hexpand">1</property>
-                        <property name="action">select-folder</property>
-                        <layout>
-                          <property name="column">1</property>
-                          <property name="row">1</property>
-                        </layout>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkCheckButton" id="source_file_radio">
-                        <property name="label" translatable="yes">Source _File:</property>
-                        <property name="valign">center</property>
-                        <property name="use-underline">1</property>
-                        <property name="group">source_folder_radio</property>
-                        <layout>
-                          <property name="column">0</property>
-                          <property name="row">2</property>
-                        </layout>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="gtkmm__CustomObject_10PathButton" id="source_file_button">
-                        <property name="sensitive" bind-source="source_file_radio" bind-property="active" bind-flags="sync-create">0</property>
-                        <property name="hexpand">1</property>
-                        <layout>
-                          <property name="column">1</property>
-                          <property name="row">2</property>
-                        </layout>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkLabel" id="source_size_label">
-                        <property name="hexpand">1</property>
-                        <property name="label" translatable="yes">No source selected</property>
-                        <property name="xalign">0</property>
-                        <attributes>
-                          <attribute name="style" value="italic"/>
-                        </attributes>
-                        <layout>
-                          <property name="column">1</property>
-                          <property name="row">3</property>
-                        </layout>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkLabel" id="piece_size_label">
-                        <property name="label" translatable="yes">Piece size:</property>
-                        <property name="use-underline">1</property>
-                        <property name="mnemonic-widget">piece_size_scale</property>
-                        <property name="xalign">0</property>
-                        <layout>
-                          <property name="column">0</property>
-                          <property name="row">4</property>
-                        </layout>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkScale" id="piece_size_scale">
-                        <property name="focusable">1</property>
-                        <property name="hexpand">1</property>
-                        <property name="digits">0</property>
-                        <property name="value-pos">left</property>
-                        <layout>
-                          <property name="column">1</property>
-                          <property name="row">4</property>
-                        </layout>
-                      </object>
-                    </child>
-                    <child>
-                      <placeholder/>
-                    </child>
-                  </object>
-                </child>
+    <property name="content-width">580</property>
+    <property name="content-height">720</property>
+    <property name="default-widget">create_button</property>
+    <property name="child">
+      <object class="AdwToolbarView">
+        <child type="top">
+          <object class="AdwHeaderBar" id="header_bar">
+            <property name="show-start-title-buttons">False</property>
+            <property name="show-end-title-buttons">False</property>
+            <child type="start">
+              <object class="GtkButton" id="close_button">
+                <property name="label" translatable="yes">_Cancel</property>
+                <property name="use-underline">True</property>
               </object>
             </child>
+            <child type="end">
+              <object class="GtkButton" id="create_button">
+                <property name="label" translatable="yes">C_reate</property>
+                <property name="use-underline">True</property>
+                <property name="sensitive">False</property>
+                <style>
+                  <class name="suggested-action"/>
+                </style>
+              </object>
+            </child>
+          </object>
+        </child>
+        <property name="content">
+          <object class="GtkStack" id="main_stack">
+            <property name="transition-type">crossfade</property>
             <child>
-              <object class="GtkFrame">
-                <child type="label">
-                  <object class="GtkLabel" id="properties_section_label">
-                    <property name="label" translatable="yes">Properties</property>
-                    <attributes>
-                      <attribute name="weight" value="bold"/>
-                    </attributes>
-                  </object>
-                </child>
-                <child>
-                  <object class="GtkGrid" id="properties_section_layout">
-                    <property name="row-spacing">6</property>
-                    <property name="column-spacing">12</property>
+              <object class="GtkStackPage">
+                <property name="name">form</property>
+                <property name="child">
+                  <object class="AdwPreferencesPage">
                     <child>
-                      <object class="GtkLabel" id="trackers_label">
-                        <property name="valign">start</property>
-                        <property name="label" translatable="yes">_Trackers:</property>
-                        <property name="use-underline">1</property>
-                        <property name="mnemonic-widget">trackers_view</property>
-                        <property name="xalign">0</property>
-                        <layout>
-                          <property name="column">0</property>
-                          <property name="row">0</property>
-                        </layout>
+                      <object class="AdwPreferencesGroup" id="source_group">
+                        <property name="title" translatable="yes">Source</property>
+                        <property name="description" translatable="yes">No source selected</property>
+                        <child>
+                          <object class="AdwActionRow">
+                            <property name="title" translatable="yes">F_older</property>
+                            <property name="use-underline">True</property>
+                            <property name="activatable-widget">source_folder_radio</property>
+                            <child type="prefix">
+                              <object class="GtkCheckButton" id="source_folder_radio">
+                                <property name="valign">center</property>
+                                <property name="active">True</property>
+                              </object>
+                            </child>
+                            <child type="suffix">
+                              <object class="gtkmm__CustomObject_10PathButton" id="source_folder_button">
+                                <property name="action">select-folder</property>
+                                <property name="title" translatable="yes">Select Source Folder</property>
+                                <property name="valign">center</property>
+                                <style>
+                                  <class name="flat"/>
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwActionRow">
+                            <property name="title" translatable="yes">_File</property>
+                            <property name="use-underline">True</property>
+                            <property name="activatable-widget">source_file_radio</property>
+                            <child type="prefix">
+                              <object class="GtkCheckButton" id="source_file_radio">
+                                <property name="valign">center</property>
+                                <property name="group">source_folder_radio</property>
+                              </object>
+                            </child>
+                            <child type="suffix">
+                              <object class="gtkmm__CustomObject_10PathButton" id="source_file_button">
+                                <property name="title" translatable="yes">Select Source File</property>
+                                <property name="valign">center</property>
+                                <style>
+                                  <class name="flat"/>
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwActionRow" id="piece_size_row">
+                            <property name="title" translatable="yes">Piece Size</property>
+                            <property name="visible">False</property>
+                            <child type="suffix">
+                              <object class="GtkScale" id="piece_size_scale">
+                                <property name="valign">center</property>
+                                <property name="hexpand">True</property>
+                                <property name="width-request">180</property>
+                                <property name="digits">0</property>
+                                <accessibility>
+                                  <property name="label" translatable="yes">Piece Size</property>
+                                </accessibility>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
                       </object>
                     </child>
                     <child>
-                      <object class="GtkBox" id="trackers_layout">
-                        <property name="hexpand">1</property>
-                        <property name="vexpand">1</property>
-                        <property name="orientation">vertical</property>
-                        <property name="spacing">3</property>
+                      <object class="AdwPreferencesGroup">
                         <child>
-                          <object class="GtkScrolledWindow" id="trackers_view_scroll">
-                            <property name="height-request">80</property>
-                            <property name="focusable">1</property>
-                            <property name="hexpand">1</property>
-                            <property name="vexpand">1</property>
-                            <property name="has-frame">1</property>
+                          <object class="AdwActionRow">
+                            <property name="title" translatable="yes">Sa_ve To</property>
+                            <property name="use-underline">True</property>
+                            <property name="activatable-widget">destination_button</property>
+                            <child type="suffix">
+                              <object class="gtkmm__CustomObject_10PathButton" id="destination_button">
+                                <property name="action">select-folder</property>
+                                <property name="title" translatable="yes">Select Destination Folder</property>
+                                <property name="valign">center</property>
+                                <style>
+                                  <class name="flat"/>
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwPreferencesGroup">
+                        <property name="title" translatable="yes">Trackers</property>
+                        <property name="description" translatable="yes">To add a backup URL, add it on the next line after a primary URL. To add a new primary URL, add it after a blank line.</property>
+                        <child>
+                          <object class="GtkScrolledWindow">
+                            <property name="height-request">120</property>
+                            <property name="hscrollbar-policy">never</property>
                             <property name="child">
                               <object class="GtkTextView" id="trackers_view">
-                                <property name="focusable">1</property>
-                                <property name="accepts-tab">0</property>
+                                <property name="accepts-tab">False</property>
+                                <property name="wrap-mode">word-char</property>
+                                <property name="top-margin">12</property>
+                                <property name="bottom-margin">12</property>
+                                <property name="left-margin">12</property>
+                                <property name="right-margin">12</property>
+                                <accessibility>
+                                  <property name="label" translatable="yes">Trackers</property>
+                                </accessibility>
+                                <style>
+                                  <class name="tr-card-text"/>
+                                </style>
                               </object>
                             </property>
+                            <style>
+                              <class name="card"/>
+                            </style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwPreferencesGroup">
+                        <property name="title" translatable="yes">Properties</property>
+                        <child>
+                          <object class="AdwEntryRow" id="comment_entry">
+                            <property name="title" translatable="yes">Co_mment</property>
+                            <property name="use-underline">True</property>
                           </object>
                         </child>
                         <child>
-                          <object class="GtkLabel" id="trackers_description_label">
-                            <property name="hexpand">1</property>
-                            <property name="label" translatable="yes"><![CDATA[To add a backup URL, add it on the next line after a primary URL.
-To add a new primary URL, add it after a blank line.]]></property>
-                            <property name="xalign">0</property>
+                          <object class="AdwEntryRow" id="source_entry">
+                            <property name="title" translatable="yes">_Source</property>
+                            <property name="use-underline">True</property>
                           </object>
                         </child>
-                        <layout>
-                          <property name="column">1</property>
-                          <property name="row">0</property>
-                        </layout>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkCheckButton" id="comment_check">
-                        <property name="label" translatable="yes">Co_mment:</property>
-                        <property name="focusable">1</property>
-                        <property name="valign">center</property>
-                        <property name="use-underline">1</property>
-                        <layout>
-                          <property name="column">0</property>
-                          <property name="row">1</property>
-                        </layout>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkEntry" id="comment_entry">
-                        <property name="sensitive" bind-source="comment_check" bind-property="active" bind-flags="sync-create">0</property>
-                        <property name="focusable">1</property>
-                        <property name="hexpand">1</property>
-                        <layout>
-                          <property name="column">1</property>
-                          <property name="row">1</property>
-                        </layout>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkCheckButton" id="source_check">
-                        <property name="label" translatable="yes">_Source:</property>
-                        <property name="focusable">1</property>
-                        <property name="valign">center</property>
-                        <property name="use-underline">1</property>
-                        <layout>
-                          <property name="column">0</property>
-                          <property name="row">2</property>
-                        </layout>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkEntry" id="source_entry">
-                        <property name="sensitive" bind-source="source_check" bind-property="active" bind-flags="sync-create">0</property>
-                        <property name="focusable">1</property>
-                        <property name="hexpand">1</property>
-                        <layout>
-                          <property name="column">1</property>
-                          <property name="row">2</property>
-                        </layout>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkCheckButton" id="private_check">
-                        <property name="label" translatable="yes">_Private torrent</property>
-                        <property name="focusable">1</property>
-                        <property name="valign">center</property>
-                        <property name="use-underline">1</property>
-                        <layout>
-                          <property name="column">0</property>
-                          <property name="row">3</property>
-                          <property name="column-span">2</property>
-                        </layout>
+                        <child>
+                          <object class="AdwSwitchRow" id="private_check">
+                            <property name="title" translatable="yes">_Private Torrent</property>
+                            <property name="subtitle" translatable="yes">Peers are found only through the trackers</property>
+                            <property name="use-underline">True</property>
+                          </object>
+                        </child>
                       </object>
                     </child>
                   </object>
-                </child>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkStackPage">
+                <property name="name">progress</property>
+                <property name="child">
+                  <object class="AdwStatusPage" id="progress_page">
+                    <property name="title" translatable="yes">Creating torrent…</property>
+                    <property name="child">
+                      <object class="GtkBox">
+                        <property name="orientation">vertical</property>
+                        <property name="spacing">24</property>
+                        <property name="halign">center</property>
+                        <child>
+                          <object class="GtkProgressBar" id="progress_bar">
+                            <property name="width-request">280</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkBox">
+                            <property name="spacing">12</property>
+                            <property name="halign">center</property>
+                            <property name="homogeneous">True</property>
+                            <child>
+                              <object class="GtkButton" id="progress_cancel_button">
+                                <property name="label" translatable="yes">_Cancel</property>
+                                <property name="use-underline">True</property>
+                                <style>
+                                  <class name="pill"/>
+                                </style>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkButton" id="progress_close_button">
+                                <property name="label" translatable="yes">_Close</property>
+                                <property name="use-underline">True</property>
+                                <property name="visible">False</property>
+                                <style>
+                                  <class name="pill"/>
+                                </style>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkButton" id="progress_add_button">
+                                <property name="label" translatable="yes">_Add to Transmission</property>
+                                <property name="use-underline">True</property>
+                                <property name="visible">False</property>
+                                <style>
+                                  <class name="pill"/>
+                                  <class name="suggested-action"/>
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </property>
               </object>
             </child>
           </object>
-        </child>
+        </property>
       </object>
-    </child>
-    <child internal-child="action_area">
-      <object class="GtkBox" id="dialog_buttons">
-        <property name="css-classes">tr-button-box</property>
-        <property name="spacing">6</property>
-        <child>
-          <object class="GtkButton" id="close_button">
-            <property name="label" translatable="yes">_Close</property>
-            <property name="focusable">1</property>
-            <property name="receives-default">1</property>
-            <property name="use-underline">1</property>
-          </object>
-        </child>
-        <child>
-          <object class="GtkButton" id="new_button">
-            <property name="label" translatable="yes">_New</property>
-            <property name="focusable">1</property>
-            <property name="receives-default">1</property>
-            <property name="use-underline">1</property>
-          </object>
-        </child>
-      </object>
-    </child>
-    <action-widgets>
-      <action-widget response="close">close_button</action-widget>
-      <action-widget response="accept">new_button</action-widget>
-    </action-widgets>
-  </object>
-  <object class="GtkSizeGroup" id="labels_width_group">
-    <widgets>
-      <widget name="destination_label"/>
-      <widget name="source_folder_radio"/>
-      <widget name="source_file_radio"/>
-      <widget name="piece_size_label"/>
-      <widget name="trackers_label"/>
-      <widget name="comment_check"/>
-      <widget name="source_check"/>
-    </widgets>
+    </property>
   </object>
 </interface>

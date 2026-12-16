@@ -76,7 +76,6 @@ PathButton::Impl::Impl([[maybe_unused]] PathButton& widget)
 
     label_->set_ellipsize(Pango::EllipsizeMode::MIDDLE);
     label_->set_max_width_chars(24);
-    label_->set_hexpand(true);
     label_->set_halign(Gtk::Align::START);
     mode_->add_css_class("dim-label");
 

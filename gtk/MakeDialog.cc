@@ -9,6 +9,7 @@
 #include "PrefsDialog.h"
 #include "Session.h"
 #include "Utils.h"
+#include <adwaita.h>
 
 #include <libtransmission/transmission.h>
 #include <libtransmission/error.h>
@@ -25,20 +26,22 @@
 #include <glibmm/value.h>
 #include <glibmm/vectorutils.h>
 #include <gtkmm/adjustment.h>
+#include <gtkmm/button.h>
 #include <gtkmm/checkbutton.h>
 #include <gtkmm/droptarget.h>
-#include <gtkmm/entry.h>
-#include <gtkmm/label.h>
 #include <gtkmm/progressbar.h>
 #include <gtkmm/scale.h>
+#include <gtkmm/stack.h>
 #include <gtkmm/textbuffer.h>
 #include <gtkmm/textview.h>
 
 #include <fmt/format.h>
 
 #include <chrono>
+#include <cmath>
 #include <future>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -49,56 +52,6 @@ using namespace tr::Values;
 using FileListValue = Glib::Value<GSList*>;
 using FileListHandler = Glib::SListHandler<Glib::RefPtr<Gio::File>>;
 
-namespace
-{
-
-class MakeProgressDialog : public Gtk::Dialog
-{
-public:
-    MakeProgressDialog(
-        BaseObjectType* cast_item,
-        Glib::RefPtr<Gtk::Builder> const& builder,
-        tr_metainfo_builder& metainfo_builder,
-        std::future<tr_error> future,
-        std::string_view target,
-        Glib::RefPtr<Session> const& core);
-    MakeProgressDialog(MakeProgressDialog&&) = delete;
-    MakeProgressDialog(MakeProgressDialog const&) = delete;
-    MakeProgressDialog& operator=(MakeProgressDialog&&) = delete;
-    MakeProgressDialog& operator=(MakeProgressDialog const&) = delete;
-    ~MakeProgressDialog() override;
-
-    static std::unique_ptr<MakeProgressDialog> create(
-        std::string_view target,
-        tr_metainfo_builder& metainfo_builder,
-        std::future<tr_error> future,
-        Glib::RefPtr<Session> const& core);
-
-    [[nodiscard]] bool success() const
-    {
-        return success_;
-    }
-
-private:
-    bool onProgressDialogRefresh();
-    void onProgressDialogResponse(int response);
-
-    void addTorrent();
-
-private:
-    tr_metainfo_builder& builder_;
-    std::future<tr_error> future_;
-    std::string const target_;
-    Glib::RefPtr<Session> const core_;
-    bool success_ = false;
-
-    sigc::connection progress_tag_;
-    Gtk::Label* progress_label_ = nullptr;
-    Gtk::ProgressBar* progress_bar_ = nullptr;
-};
-
-} // namespace
-
 class MakeDialog::Impl
 {
 public:
@@ -107,12 +60,12 @@ public:
     Impl(Impl const&) = delete;
     Impl& operator=(Impl&&) = delete;
     Impl& operator=(Impl const&) = delete;
-    ~Impl() = default;
+    ~Impl();
 
 private:
     void onSourceToggled(Gtk::CheckButton* tb, PathButton* chooser);
     void onChooserChosen(PathButton* chooser);
-    void onResponse(int response);
+    void onCreate();
 
     bool on_drag_data_received(Glib::ValueBase const& value, double x, double y);
 
@@ -125,6 +78,13 @@ private:
     void configurePieceSizeScale(uint32_t piece_size);
     void onPieceSizeUpdated();
 
+    // progress page
+
+    bool onProgressRefresh();
+    void showForm();
+    void cancelChecksums();
+    void addTorrent();
+
 private:
     MakeDialog& dialog_;
     Glib::RefPtr<Session> const core_;
@@ -133,20 +93,35 @@ private:
     PathButton* file_chooser_ = nullptr;
     Gtk::CheckButton* folder_radio_ = nullptr;
     PathButton* folder_chooser_ = nullptr;
-    Gtk::Label* pieces_lb_ = nullptr;
+    AdwPreferencesGroup* source_group_ = nullptr;
+    AdwActionRow* piece_size_row_ = nullptr;
     Gtk::Scale* piece_size_scale_ = nullptr;
     PathButton* destination_chooser_ = nullptr;
-    Gtk::CheckButton* comment_check_ = nullptr;
-    Gtk::Entry* comment_entry_ = nullptr;
-    Gtk::CheckButton* private_check_ = nullptr;
-    Gtk::CheckButton* source_check_ = nullptr;
-    Gtk::Entry* source_entry_ = nullptr;
-    std::unique_ptr<MakeProgressDialog> progress_dialog_;
+    AdwEntryRow* comment_entry_ = nullptr;
+    AdwSwitchRow* private_check_ = nullptr;
+    AdwEntryRow* source_entry_ = nullptr;
+    Gtk::Button* create_button_ = nullptr;
+    Gtk::Widget* header_bar_ = nullptr;
+    Gtk::Stack* stack_ = nullptr;
     Glib::RefPtr<Gtk::TextBuffer> announce_text_buffer_;
     std::optional<tr_metainfo_builder> builder_;
+
+    AdwStatusPage* progress_page_ = nullptr;
+    Gtk::ProgressBar* progress_bar_ = nullptr;
+    Gtk::Button* progress_cancel_button_ = nullptr;
+    Gtk::Button* progress_close_button_ = nullptr;
+    Gtk::Button* progress_add_button_ = nullptr;
+    std::future<tr_error> future_;
+    std::string target_;
+    bool success_ = false;
+    sigc::connection progress_tag_;
 };
 
-bool MakeProgressDialog::onProgressDialogRefresh()
+/***
+****  Progress
+***/
+
+bool MakeDialog::Impl::onProgressRefresh()
 {
     auto const is_done = !future_.valid() || future_.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
 
@@ -155,21 +130,19 @@ bool MakeProgressDialog::onProgressDialogRefresh()
         progress_tag_.disconnect();
     }
 
-    // progress value
     auto percent_done = 1.0;
     auto piece_index = tr_piece_index_t{};
 
     if (!is_done)
     {
-        auto const [current, total] = builder_.checksum_status();
+        auto const [current, total] = builder_->checksum_status();
         percent_done = static_cast<double>(current) / total;
         piece_index = current;
     }
 
-    // progress text
     auto str = std::string{};
     auto success = false;
-    auto const base = Glib::path_get_basename(builder_.top());
+    auto const base = Glib::path_get_basename(builder_->top());
     if (!is_done)
     {
         str = fmt::format(fmt::runtime(_("Creating '{path}'")), fmt::arg("path", base));
@@ -180,7 +153,7 @@ bool MakeProgressDialog::onProgressDialogRefresh()
 
         if (!error)
         {
-            builder_.save(target_, &error);
+            builder_->save(target_, &error);
         }
 
         if (!error)
@@ -196,119 +169,64 @@ bool MakeProgressDialog::onProgressDialogRefresh()
                 fmt::arg("error", error.message()),
                 fmt::arg("error_code", error.code()));
         }
+
+        adw_status_page_set_paintable(progress_page_, nullptr);
+        adw_status_page_set_icon_name(progress_page_, success ? "object-select-symbolic" : "dialog-error-symbolic");
     }
 
-    gtr_label_set_text(*progress_label_, str);
+    adw_status_page_set_title(progress_page_, str.c_str());
 
-    /* progress bar */
-    if (piece_index == 0)
-    {
-        str.clear();
-    }
-    else
-    {
-        /* how much data we've scanned through to generate checksums */
-        str = fmt::format(
+    // how much data has been scanned to generate checksums
+    str = piece_index == 0 ?
+        std::string{} :
+        fmt::format(
             fmt::runtime(_("Scanned {file_size}")),
-            fmt::arg("file_size", tr_strlsize(static_cast<uint64_t>(piece_index) * builder_.piece_size())));
-    }
+            fmt::arg("file_size", tr_strlsize(static_cast<uint64_t>(piece_index) * builder_->piece_size())));
+    adw_status_page_set_description(progress_page_, str.c_str());
 
     progress_bar_->set_fraction(percent_done);
-    progress_bar_->set_text(str);
+    progress_bar_->set_visible(!is_done);
+    progress_cancel_button_->set_visible(!is_done);
+    progress_close_button_->set_visible(is_done);
+    progress_add_button_->set_visible(is_done && success);
 
-    /* buttons */
-    set_response_sensitive(Gtk::ResponseType::CANCEL, !is_done);
-    set_response_sensitive(Gtk::ResponseType::CLOSE, is_done);
-    set_response_sensitive(Gtk::ResponseType::ACCEPT, is_done && success);
+    if (is_done)
+    {
+        (success ? progress_add_button_ : progress_close_button_)->grab_focus();
+    }
 
     success_ = success;
     return true;
 }
 
-MakeProgressDialog::~MakeProgressDialog()
+void MakeDialog::Impl::showForm()
 {
     progress_tag_.disconnect();
+    stack_->set_visible_child("form");
+    header_bar_->set_visible(true);
 }
 
-void MakeProgressDialog::addTorrent()
+void MakeDialog::Impl::cancelChecksums()
+{
+    if (future_.valid())
+    {
+        builder_->cancel_checksums();
+        future_.wait();
+        future_ = {};
+    }
+}
+
+void MakeDialog::Impl::addTorrent()
 {
     tr_ctor* ctor = tr_ctorNew(core_->get_session());
     tr_ctorSetMetainfoFromFile(ctor, target_);
-    tr_ctorSetDownloadDir(ctor, TR_FORCE, Glib::path_get_dirname(builder_.top()));
+    tr_ctorSetDownloadDir(ctor, TR_FORCE, Glib::path_get_dirname(builder_->top()));
     core_->add_ctor(ctor);
 }
 
-void MakeProgressDialog::onProgressDialogResponse(int response)
+void MakeDialog::Impl::onCreate()
 {
-    switch (response)
-    {
-    case Gtk::ResponseType::CANCEL:
-    case Gtk::ResponseType::DELETE_EVENT:
-        builder_.cancel_checksums();
-        close();
-        break;
-
-    case Gtk::ResponseType::ACCEPT:
-        addTorrent();
-        [[fallthrough]];
-
-    case Gtk::ResponseType::CLOSE:
-        close();
-        break;
-
-    default:
-        g_assert(0 && "unhandled response");
-    }
-}
-
-MakeProgressDialog::MakeProgressDialog(
-    BaseObjectType* cast_item,
-    Glib::RefPtr<Gtk::Builder> const& builder,
-    tr_metainfo_builder& metainfo_builder,
-    std::future<tr_error> future,
-    std::string_view target,
-    Glib::RefPtr<Session> const& core)
-    : Gtk::Dialog(cast_item)
-    , builder_(metainfo_builder)
-    , future_{ std::move(future) }
-    , target_(target)
-    , core_(core)
-    , progress_label_(gtr_get_widget<Gtk::Label>(builder, "progress_label"))
-    , progress_bar_(gtr_get_widget<Gtk::ProgressBar>(builder, "progress_bar"))
-{
-    signal_response().connect(sigc::mem_fun(*this, &MakeProgressDialog::onProgressDialogResponse));
-
-    progress_tag_ = Glib::signal_timeout().connect_seconds(
-        sigc::mem_fun(*this, &MakeProgressDialog::onProgressDialogRefresh),
-        SECONDARY_WINDOW_REFRESH_INTERVAL_SECONDS);
-    onProgressDialogRefresh();
-}
-
-std::unique_ptr<MakeProgressDialog> MakeProgressDialog::create(
-    std::string_view target,
-    tr_metainfo_builder& metainfo_builder,
-    std::future<tr_error> future,
-    Glib::RefPtr<Session> const& core)
-{
-    auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("MakeProgressDialog.ui"));
-    return std::unique_ptr<MakeProgressDialog>(gtr_get_widget_derived<MakeProgressDialog>(
-        builder,
-        "MakeProgressDialog",
-        metainfo_builder,
-        std::move(future),
-        target,
-        core));
-}
-
-void MakeDialog::Impl::onResponse(int response)
-{
-    if (response == Gtk::ResponseType::CLOSE || response == Gtk::ResponseType::DELETE_EVENT)
-    {
-        dialog_.close();
-        return;
-    }
-
-    if (response != Gtk::ResponseType::ACCEPT || !builder_.has_value())
+    if (!builder_.has_value())
     {
         return;
     }
@@ -316,46 +234,48 @@ void MakeDialog::Impl::onResponse(int response)
     // destination file
     auto const dir = destination_chooser_->get_filename();
     auto const base = Glib::path_get_basename(builder_->top());
-    auto const target = fmt::format("{:s}/{:s}.torrent", dir, base);
+    target_ = fmt::format("{:s}/{:s}.torrent", dir, base);
 
     // build the announce list
     auto trackers = tr_announce_list{};
     trackers.parse(announce_text_buffer_->get_text(false).raw());
     builder_->set_announce_list(std::move(trackers));
 
-    // comment
-    if (comment_check_->get_active())
+    if (auto const comment = gtr_str_strip(std::string_view(gtk_editable_get_text(GTK_EDITABLE(comment_entry_))));
+        !comment.empty())
     {
-        builder_->set_comment(comment_entry_->get_text().raw());
+        builder_->set_comment(comment);
     }
 
-    // source
-    if (source_check_->get_active())
+    if (auto const source = gtr_str_strip(std::string_view(gtk_editable_get_text(GTK_EDITABLE(source_entry_))));
+        !source.empty())
     {
-        builder_->set_source(source_entry_->get_text().raw());
+        builder_->set_source(source);
     }
 
-    builder_->set_private(private_check_->get_active());
+    builder_->set_private(adw_switch_row_get_active(private_check_) != FALSE);
 
     // build the .torrent
-    progress_dialog_ = MakeProgressDialog::create(target, *builder_, builder_->make_checksums(), core_);
-    progress_dialog_->set_transient_for(dialog_);
-    gtr_window_on_close(
-        *progress_dialog_,
-        [this]()
-        {
-            auto const success = progress_dialog_->success();
-            progress_dialog_.reset();
-            if (success)
-            {
-                dialog_.close();
-            }
-        });
-    progress_dialog_->show();
+    future_ = builder_->make_checksums();
+    success_ = false;
+
+    adw_status_page_set_icon_name(progress_page_, nullptr);
+    auto* const spinner = adw_spinner_paintable_new(GTK_WIDGET(progress_page_));
+    adw_status_page_set_paintable(progress_page_, GDK_PAINTABLE(spinner));
+    g_object_unref(spinner);
+
+    header_bar_->set_visible(false);
+    stack_->set_visible_child("progress");
+    progress_cancel_button_->grab_focus();
+
+    progress_tag_ = Glib::signal_timeout().connect_seconds(
+        sigc::mem_fun(*this, &Impl::onProgressRefresh),
+        SECONDARY_WINDOW_REFRESH_INTERVAL_SECONDS);
+    onProgressRefresh();
 }
 
 /***
-****
+****  Form
 ***/
 
 void MakeDialog::Impl::updatePiecesLabel()
@@ -365,7 +285,7 @@ void MakeDialog::Impl::updatePiecesLabel()
     if (!builder_.has_value() || std::empty(builder_->top()))
     {
         gstr += _("No source selected");
-        piece_size_scale_->set_visible(false);
+        gtk_widget_set_visible(GTK_WIDGET(piece_size_row_), FALSE);
     }
     else
     {
@@ -384,9 +304,13 @@ void MakeDialog::Impl::updatePiecesLabel()
                 builder_->piece_count())),
             fmt::arg("piece_count", builder_->piece_count()),
             fmt::arg("piece_size", Memory{ builder_->piece_size(), Memory::Units::Bytes }.to_string()));
+        adw_action_row_set_subtitle(
+            piece_size_row_,
+            Memory{ builder_->piece_size(), Memory::Units::Bytes }.to_string().c_str());
     }
 
-    pieces_lb_->set_text(gstr);
+    adw_preferences_group_set_description(source_group_, gstr.c_str());
+    create_button_->set_sensitive(builder_.has_value());
 }
 
 void MakeDialog::Impl::configurePieceSizeScale(uint32_t piece_size)
@@ -394,7 +318,7 @@ void MakeDialog::Impl::configurePieceSizeScale(uint32_t piece_size)
     // the below lower & upper bounds would allow piece size selection between approx 16KiB - 256MiB
     auto adjustment = Gtk::Adjustment::create(log2(piece_size), 14, 28, 1.0, 1.0);
     piece_size_scale_->set_adjustment(adjustment);
-    piece_size_scale_->set_visible(true);
+    gtk_widget_set_visible(GTK_WIDGET(piece_size_row_), TRUE);
 }
 
 void MakeDialog::Impl::setFilename(std::string_view filename)
@@ -460,23 +384,18 @@ bool MakeDialog::Impl::on_drag_data_received(Glib::ValueBase const& value, doubl
     return false;
 }
 
-MakeDialog::MakeDialog(
-    BaseObjectType* cast_item,
-    Glib::RefPtr<Gtk::Builder> const& builder,
-    Gtk::Window& parent,
-    Glib::RefPtr<Session> const& core)
-    : Gtk::Dialog(cast_item)
+MakeDialog::MakeDialog(Glib::RefPtr<Gtk::Builder> const& builder, Glib::RefPtr<Session> const& core)
+    : AdwDialogOwner(builder, "MakeDialog")
     , impl_(std::make_unique<Impl>(*this, builder, core))
 {
-    set_transient_for(parent);
 }
 
 MakeDialog::~MakeDialog() = default;
 
-std::unique_ptr<MakeDialog> MakeDialog::create(Gtk::Window& parent, Glib::RefPtr<Session> const& core)
+std::unique_ptr<MakeDialog> MakeDialog::create(Glib::RefPtr<Session> const& core)
 {
     auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("MakeDialog.ui"));
-    return std::unique_ptr<MakeDialog>(gtr_get_widget_derived<MakeDialog>(builder, "MakeDialog", parent, core));
+    return std::make_unique<MakeDialog>(builder, core);
 }
 
 MakeDialog::Impl::Impl(MakeDialog& dialog, Glib::RefPtr<Gtk::Builder> const& builder, Glib::RefPtr<Session> const& core)
@@ -486,17 +405,50 @@ MakeDialog::Impl::Impl(MakeDialog& dialog, Glib::RefPtr<Gtk::Builder> const& bui
     , file_chooser_(gtr_get_widget_derived<PathButton>(builder, "source_file_button"))
     , folder_radio_(gtr_get_widget<Gtk::CheckButton>(builder, "source_folder_radio"))
     , folder_chooser_(gtr_get_widget_derived<PathButton>(builder, "source_folder_button"))
-    , pieces_lb_(gtr_get_widget<Gtk::Label>(builder, "source_size_label"))
+    , source_group_(ADW_PREFERENCES_GROUP(gtr_get_gobject(builder, "source_group")))
+    , piece_size_row_(ADW_ACTION_ROW(gtr_get_gobject(builder, "piece_size_row")))
     , piece_size_scale_(gtr_get_widget<Gtk::Scale>(builder, "piece_size_scale"))
     , destination_chooser_(gtr_get_widget_derived<PathButton>(builder, "destination_button"))
-    , comment_check_(gtr_get_widget<Gtk::CheckButton>(builder, "comment_check"))
-    , comment_entry_(gtr_get_widget<Gtk::Entry>(builder, "comment_entry"))
-    , private_check_(gtr_get_widget<Gtk::CheckButton>(builder, "private_check"))
-    , source_check_(gtr_get_widget<Gtk::CheckButton>(builder, "source_check"))
-    , source_entry_(gtr_get_widget<Gtk::Entry>(builder, "source_entry"))
+    , comment_entry_(ADW_ENTRY_ROW(gtr_get_gobject(builder, "comment_entry")))
+    , private_check_(ADW_SWITCH_ROW(gtr_get_gobject(builder, "private_check")))
+    , source_entry_(ADW_ENTRY_ROW(gtr_get_gobject(builder, "source_entry")))
+    , create_button_(gtr_get_widget<Gtk::Button>(builder, "create_button"))
+    , header_bar_(gtr_get_widget<Gtk::Widget>(builder, "header_bar"))
+    , stack_(gtr_get_widget<Gtk::Stack>(builder, "main_stack"))
     , announce_text_buffer_(gtr_get_widget<Gtk::TextView>(builder, "trackers_view")->get_buffer())
+    , progress_page_(ADW_STATUS_PAGE(gtr_get_gobject(builder, "progress_page")))
+    , progress_bar_(gtr_get_widget<Gtk::ProgressBar>(builder, "progress_bar"))
+    , progress_cancel_button_(gtr_get_widget<Gtk::Button>(builder, "progress_cancel_button"))
+    , progress_close_button_(gtr_get_widget<Gtk::Button>(builder, "progress_close_button"))
+    , progress_add_button_(gtr_get_widget<Gtk::Button>(builder, "progress_add_button"))
 {
-    dialog_.signal_response().connect(sigc::mem_fun(*this, &Impl::onResponse));
+    gtr_get_widget<Gtk::Button>(builder, "close_button")->signal_clicked().connect([this]() { dialog_.close(); });
+    create_button_->signal_clicked().connect([this]() { onCreate(); });
+
+    progress_cancel_button_->signal_clicked().connect(
+        [this]()
+        {
+            cancelChecksums();
+            showForm();
+        });
+    progress_close_button_->signal_clicked().connect(
+        [this]()
+        {
+            if (success_)
+            {
+                dialog_.close();
+            }
+            else
+            {
+                showForm();
+            }
+        });
+    progress_add_button_->signal_clicked().connect(
+        [this]()
+        {
+            addTorrent();
+            dialog_.close();
+        });
 
     destination_chooser_->set_filename(Glib::get_user_special_dir(Glib::UserDirectory::DESKTOP));
 
@@ -506,14 +458,18 @@ MakeDialog::Impl::Impl(MakeDialog& dialog, Glib::RefPtr<Gtk::Builder> const& bui
     file_radio_->signal_toggled().connect([this]() { onSourceToggled(file_radio_, file_chooser_); });
     file_chooser_->signal_selection_changed().connect([this]() { onChooserChosen(file_chooser_); });
 
-    pieces_lb_->set_markup(fmt::format("<i>{:s}</i>", _("No source selected")));
-
-    piece_size_scale_->set_visible(false);
     piece_size_scale_->signal_value_changed().connect([this]() { onPieceSizeUpdated(); });
 
     auto drop_controller = Gtk::DropTarget::create(GDK_TYPE_FILE_LIST, Gdk::DragAction::COPY);
     drop_controller->signal_drop().connect(sigc::mem_fun(*this, &Impl::on_drag_data_received), false);
-    dialog_.add_controller(drop_controller);
+    dialog_.widget().add_controller(drop_controller);
+}
+
+// Closing the dialog mid-build stops the checksum thread before the builder it reads is destroyed.
+MakeDialog::Impl::~Impl()
+{
+    progress_tag_.disconnect();
+    cancelChecksums();
 }
 
 void MakeDialog::Impl::onPieceSizeUpdated()

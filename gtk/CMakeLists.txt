@@ -78,7 +78,6 @@ target_sources(${TR_NAME}-gtk
         ui/FilterBar.ui
         ui/MainWindow.ui
         ui/MakeDialog.ui
-        ui/MakeProgressDialog.ui
         ui/MessageLogWindow.ui
         ui/OptionsDialog.ui
         ui/PrefsDialog.ui
