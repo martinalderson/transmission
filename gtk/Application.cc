@@ -8,7 +8,6 @@
 #include "DetailsDialog.h"
 #include "Dialogs.h"
 #include "FilterBar.h"
-#include "HigWorkarea.h" // GUI_PAD, GUI_PAD_BIG
 #include "MainWindow.h"
 #include "MakeDialog.h"
 #include "MessageLogWindow.h"
@@ -21,6 +20,7 @@
 #include "StatsDialog.h"
 #include "Torrent.h"
 #include "Utils.h"
+#include <adwaita.h>
 
 #include <libtransmission/transmission.h>
 #include <libtransmission/api-compat.h>
@@ -45,9 +45,7 @@
 #include <gtkmm/cssprovider.h>
 #include <gtkmm/droptarget.h>
 #include <gtkmm/eventcontrollerfocus.h>
-#include <gtkmm/grid.h>
 #include <gtkmm/icontheme.h>
-#include <gtkmm/image.h>
 #include <gtkmm/label.h>
 #include <gtkmm/messagedialog.h>
 #include <gtkmm/shortcutcontroller.h>
@@ -531,6 +529,8 @@ void Application::on_startup()
 
 void Application::Impl::on_startup()
 {
+    adw_init();
+
     Gtk::IconTheme::get_for_display(Gdk::Display::get_default())->add_resource_path(gtr_get_full_resource_path("icons"s));
     Gtk::Window::set_default_icon_name(std::string(AppIconName));
 
@@ -574,19 +574,19 @@ void Application::Impl::on_startup()
     ui_builder_ = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("transmission-ui.xml"s));
     auto const actions = gtr_actions_init(ui_builder_, this);
 
-    auto const main_menu = gtr_action_get_object<Gio::Menu>("main-window-menu");
-    app_.set_menubar(main_menu);
-
     /* create main window now to be a parent to any error dialogs */
     wind_ = MainWindow::create(app_, actions, core_);
-    wind_->set_show_menubar(true);
     wind_->property_maximized().signal_changed().connect(sigc::mem_fun(*this, &Impl::on_main_window_size_allocated));
     wind_->property_default_width().signal_changed().connect(sigc::mem_fun(*this, &Impl::on_main_window_size_allocated));
     wind_->property_default_height().signal_changed().connect(sigc::mem_fun(*this, &Impl::on_main_window_size_allocated));
 
-    auto const shortcut_controller = Gtk::ShortcutController::create(gtr_shortcuts_get_from_menu(main_menu));
-    shortcut_controller->set_scope(Gtk::ShortcutScope::GLOBAL);
-    wind_->add_controller(shortcut_controller);
+    for (auto const* const menu_name : { "primary-menu", "add-menu", "torrent-menu" })
+    {
+        auto const shortcut_controller = Gtk::ShortcutController::create(
+            gtr_shortcuts_get_from_menu(gtr_action_get_object<Gio::MenuModel>(menu_name)));
+        shortcut_controller->set_scope(Gtk::ShortcutScope::GLOBAL);
+        wind_->add_controller(shortcut_controller);
+    }
 
     app_.hold();
     app_setup();
@@ -852,38 +852,7 @@ void Application::Impl::on_app_exit()
     update_model_soon_tag_.disconnect();
     timer_.disconnect();
 
-    wind_->set_show_menubar(false);
-
-    auto* p = Gtk::make_managed<Gtk::Grid>();
-    p->set_column_spacing(GUI_PAD_BIG);
-    p->set_halign(Gtk::Align::CENTER);
-    p->set_valign(Gtk::Align::CENTER);
-    wind_->set_child(*p);
-
-    auto* icon = Gtk::make_managed<Gtk::Image>();
-    icon->property_icon_name() = "network-workgroup";
-    icon->property_icon_size() = Gtk::IconSize::LARGE;
-    p->attach(*icon, 0, 0, 1, 2);
-
-    auto* top_label = Gtk::make_managed<Gtk::Label>();
-    top_label->set_markup(fmt::format("<b>{:s}</b>", _("Closing Connections…")));
-    top_label->set_halign(Gtk::Align::START);
-    top_label->set_valign(Gtk::Align::CENTER);
-    p->attach(*top_label, 1, 0, 1, 1);
-
-    auto* bottom_label = Gtk::make_managed<Gtk::Label>(_("Sending upload/download totals to tracker…"));
-    bottom_label->set_halign(Gtk::Align::START);
-    bottom_label->set_valign(Gtk::Align::CENTER);
-    p->attach(*bottom_label, 1, 1, 1, 1);
-
-    auto* button = Gtk::make_managed<Gtk::Button>(_("_Quit Now"), true);
-    button->set_margin_top(GUI_PAD);
-    button->set_halign(Gtk::Align::START);
-    button->set_valign(Gtk::Align::END);
-    button->signal_clicked().connect([]() { ::exit(0); });
-    p->attach(*button, 1, 2, 1, 1);
-
-    button->grab_focus();
+    wind_->show_closing_page([]() { ::exit(0); });
 
     /* clear the UI */
     core_->clear();
@@ -1311,6 +1280,8 @@ void Application::Impl::copy_magnet_link_to_clipboard(Glib::RefPtr<Torrent> cons
 
     /* ...but people using plain ol' X need this instead */
     display->get_primary_clipboard()->set_text(magnet);
+
+    wind_->show_toast(_("Magnet link copied"));
 }
 
 void gtr_actions_handler(Glib::ustring const& action_name, gpointer user_data)

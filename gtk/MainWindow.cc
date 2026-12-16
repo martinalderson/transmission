@@ -6,12 +6,11 @@
 
 #include "Actions.h"
 #include "FilterBar.h"
-#include "ListModelAdapter.h"
 #include "Prefs.h"
-#include "PrefsDialog.h"
 #include "Session.h"
 #include "Torrent.h"
 #include "Utils.h"
+#include <adwaita.h>
 
 #include <libtransmission-app/display-modes.h>
 
@@ -19,7 +18,6 @@
 #include <libtransmission/values.h>
 
 #include <gdkmm/cursor.h>
-#include <gdkmm/rectangle.h>
 #include <giomm/menu.h>
 #include <giomm/menuitem.h>
 #include <giomm/menumodel.h>
@@ -30,18 +28,25 @@
 #include <glibmm/miscutils.h>
 #include <glibmm/ustring.h>
 #include <glibmm/variant.h>
-#include <gtkmm/image.h>
+#include <gtkmm/actionbar.h>
+#include <gtkmm/button.h>
 #include <gtkmm/label.h>
 #include <gtkmm/listitemfactory.h>
+#include <gtkmm/listview.h>
 #include <gtkmm/menubutton.h>
 #include <gtkmm/multiselection.h>
 #include <gtkmm/popovermenu.h>
-#include <gtkmm/scrolledwindow.h>
+#include <gtkmm/searchbar.h>
+#include <gtkmm/searchentry.h>
+#include <gtkmm/shortcut.h>
+#include <gtkmm/shortcutaction.h>
+#include <gtkmm/shortcutcontroller.h>
+#include <gtkmm/shortcuttrigger.h>
+#include <gtkmm/stack.h>
 #include <gtkmm/togglebutton.h>
-#include <gtkmm/treemodel.h>
-#include <gtkmm/treeview.h>
 #include <gtkmm/widget.h>
-#include <gtkmm/window.h>
+
+#include <fmt/format.h>
 
 #include <array>
 #include <memory>
@@ -61,6 +66,8 @@ namespace
 
 auto constexpr OptionsMenuActionGroupName = "options-menu"sv;
 auto constexpr StatsMenuActionGroupName = "stats-menu"sv;
+auto constexpr TorrentListActionGroupName = "torrent-list"sv;
+auto constexpr ToggleTorrentActionName = "toggle"sv;
 
 } // namespace
 
@@ -72,9 +79,6 @@ class MainWindow::Impl
         Glib::RefPtr<Gio::MenuItem> on_item;
         Glib::RefPtr<Gio::Menu> section;
     };
-
-    using TorrentView = Gtk::ListView;
-    using TorrentViewSelection = Gtk::MultiSelection;
 
 public:
     Impl(
@@ -88,11 +92,15 @@ public:
     Impl& operator=(Impl const&) = delete;
     Impl& operator=(Impl&&) = delete;
 
-    [[nodiscard]] Glib::RefPtr<TorrentViewSelection> get_selection() const;
+    [[nodiscard]] Glib::RefPtr<Gtk::MultiSelection> get_selection() const
+    {
+        return selection_;
+    }
 
     void refresh();
 
-    void prefsChanged(tr_quark key);
+    void show_toast(Glib::ustring const& title);
+    void show_closing_page(std::function<void()> const& on_quit_now);
 
     auto& signal_selection_changed()
     {
@@ -100,7 +108,12 @@ public:
     }
 
 private:
-    void init_view(TorrentView* view, Glib::RefPtr<FilterBar::Model> const& model);
+    void init_view(Glib::RefPtr<FilterBar::Model> const& model);
+    void init_menus(Glib::RefPtr<Gtk::Builder> const& builder);
+    void init_search();
+    void init_sidebar();
+
+    void prefsChanged(tr_quark key);
 
     Glib::RefPtr<Gio::MenuModel> createOptionsMenu();
     Glib::RefPtr<Gio::MenuModel> createSpeedMenu(Glib::RefPtr<Gio::SimpleActionGroup> const& actions, tr_direction dir);
@@ -109,6 +122,8 @@ private:
     Glib::RefPtr<Gio::MenuModel> createStatsMenu();
 
     void on_popup_menu(double event_x, double event_y);
+    void on_selection_changed();
+    void on_toggle_torrent(tr_torrent_id_t id);
 
     void onSpeedToggled(std::string const& action_name, tr_direction dir, bool enabled);
     void onSpeedSet(tr_direction dir, int KBps);
@@ -118,12 +133,16 @@ private:
 
     void updateStats();
     void updateSpeeds();
+    void update_view_state();
 
     void syncAltSpeedButton();
+    void sync_sidebar_visibility();
+    void on_sidebar_visibility_changed();
 
     void onOptionsClicked();
-    void alt_speed_toggled_cb();
     void onAltSpeedToggledIdle();
+
+    [[nodiscard]] bool is_sidebar_collapsed() const;
 
 private:
     MainWindow& window_;
@@ -140,29 +159,36 @@ private:
     Glib::RefPtr<Gtk::ListItemFactory> item_factory_full_;
     Glib::RefPtr<Gtk::MultiSelection> selection_;
 
-    Gtk::ScrolledWindow* scroll_ = nullptr;
-    TorrentView* view_ = nullptr;
+    AdwOverlaySplitView* split_view_ = nullptr;
+    AdwWindowTitle* window_title_ = nullptr;
+    AdwToastOverlay* toast_overlay_ = nullptr;
+
+    Gtk::ListView* view_ = nullptr;
+    Gtk::Stack* main_stack_ = nullptr;
+    Gtk::SearchBar* search_bar_ = nullptr;
+    Gtk::SearchEntry* search_entry_ = nullptr;
+    Gtk::ActionBar* selection_bar_ = nullptr;
     Gtk::Widget* toolbar_ = nullptr;
-    FilterBar* filter_;
+    FilterBar* filter_ = nullptr;
     Gtk::Widget* status_ = nullptr;
     Gtk::Label* ul_lb_ = nullptr;
     Gtk::Label* dl_lb_ = nullptr;
     Gtk::Label* stats_lb_ = nullptr;
-    Gtk::Image* alt_speed_image_ = nullptr;
     Gtk::ToggleButton* alt_speed_button_ = nullptr;
-    sigc::connection pref_handler_id_;
     Gtk::PopoverMenu* popup_menu_ = nullptr;
+
+    sigc::connection pref_handler_id_;
 };
 
 /***
 ****
 ***/
 
-void MainWindow::Impl::on_popup_menu([[maybe_unused]] double event_x, [[maybe_unused]] double event_y)
+void MainWindow::Impl::on_popup_menu(double event_x, double event_y)
 {
     if (popup_menu_ == nullptr)
     {
-        auto const menu = gtr_action_get_object<Gio::Menu>("main-window-popup");
+        auto const menu = gtr_action_get_object<Gio::Menu>("torrent-menu");
 
         popup_menu_ = Gtk::make_managed<Gtk::PopoverMenu>(menu, Gtk::PopoverMenu::Flags::NESTED);
         popup_menu_->set_parent(*view_);
@@ -198,6 +224,9 @@ public:
 
 using GtrStrvBuilderPtr = std::unique_ptr<GStrvBuilder, GtrStrvBuilderDeleter>;
 
+// Builder closures and callbacks used by the torrent list item templates.
+// They are looked up by name, so they must have C linkage-compatible signatures.
+
 GStrv gtr_strv_join(GObject* /*object*/, GStrv lhs, GStrv rhs)
 {
     auto const builder = GtrStrvBuilderPtr(g_strv_builder_new());
@@ -212,14 +241,44 @@ GStrv gtr_strv_join(GObject* /*object*/, GStrv lhs, GStrv rhs)
     return g_strv_builder_end(builder.get());
 }
 
+// `is_running` is the torrent's "sensitive" property: false when paused
+char* gtr_torrent_toggle_icon_name(GObject* /*object*/, gboolean is_running)
+{
+    return g_strdup(is_running != FALSE ? "media-playback-pause-symbolic" : "media-playback-start-symbolic");
+}
+
+char* gtr_torrent_toggle_tooltip(GObject* /*object*/, gboolean is_running)
+{
+    return g_strdup(is_running != FALSE ? _("Pause") : _("Resume"));
+}
+
+void gtr_torrent_list_item_toggle(GtkButton* button, GtkListItem* list_item)
+{
+    auto* const item = gtk_list_item_get_item(list_item);
+    if (item == nullptr)
+    {
+        return;
+    }
+
+    if (auto const* const torrent = dynamic_cast<Torrent const*>(Glib::wrap_auto(G_OBJECT(item), false)); torrent != nullptr)
+    {
+        auto const action_name = fmt::format("{}.{}", TorrentListActionGroupName, ToggleTorrentActionName);
+        gtk_widget_activate_action(GTK_WIDGET(button), action_name.c_str(), "i", static_cast<gint32>(torrent->get_id()));
+    }
+}
+
 } // namespace
 
-void MainWindow::Impl::init_view(TorrentView* view, Glib::RefPtr<FilterBar::Model> const& model)
+void MainWindow::Impl::init_view(Glib::RefPtr<FilterBar::Model> const& model)
 {
     auto const create_builder_list_item_factory = [](std::string const& filename)
     {
         auto builder_scope = Glib::wrap(G_OBJECT(gtk_builder_cscope_new()));
-        gtk_builder_cscope_add_callback(GTK_BUILDER_CSCOPE(builder_scope->gobj()), gtr_strv_join);
+        auto* const cscope = GTK_BUILDER_CSCOPE(builder_scope->gobj());
+        gtk_builder_cscope_add_callback(cscope, gtr_strv_join);
+        gtk_builder_cscope_add_callback(cscope, gtr_torrent_toggle_icon_name);
+        gtk_builder_cscope_add_callback(cscope, gtr_torrent_toggle_tooltip);
+        gtk_builder_cscope_add_callback(cscope, gtr_torrent_list_item_toggle);
 
         return Glib::wrap(gtk_builder_list_item_factory_new_from_resource(
             GTK_BUILDER_SCOPE(builder_scope->gobj()),
@@ -229,27 +288,220 @@ void MainWindow::Impl::init_view(TorrentView* view, Glib::RefPtr<FilterBar::Mode
     item_factory_compact_ = create_builder_list_item_factory("TorrentListItemCompact.ui"s);
     item_factory_full_ = create_builder_list_item_factory("TorrentListItemFull.ui"s);
 
-    view->signal_activate().connect([](guint /*position*/) { gtr_action_activate("show-torrent-properties"); });
+    view_->signal_activate().connect([](guint /*position*/) { gtr_action_activate("show-torrent-properties"); });
 
     selection_ = Gtk::MultiSelection::create(model);
-    selection_->signal_selection_changed().connect([this](guint /*position*/, guint /*n_items*/)
-                                                   { signal_selection_changed_.emit(); });
+    selection_->signal_selection_changed().connect([this](guint /*position*/, guint /*n_items*/) { on_selection_changed(); });
 
-    view->set_factory(gtr_pref_flag_get(TR_KEY_compact_view) ? item_factory_compact_ : item_factory_full_);
-    view->set_model(selection_);
+    view_->set_factory(gtr_pref_flag_get(TR_KEY_compact_view) ? item_factory_compact_ : item_factory_full_);
+    view_->set_model(selection_);
+
+    auto list_actions = Gio::SimpleActionGroup::create();
+    list_actions->add_action_with_parameter(
+        std::string(ToggleTorrentActionName),
+        VariantInt::variant_type(),
+        [this](Glib::VariantBase const& value)
+        { on_toggle_torrent(Glib::VariantBase::cast_dynamic<VariantInt>(value).get()); });
+    window_.insert_action_group(std::string(TorrentListActionGroupName), list_actions);
 
     setup_item_view_button_event_handling(
-        *view,
-        [this, view](guint /*button*/, TrGdkModifierType /*state*/, double view_x, double view_y, bool context_menu_requested)
+        *view_,
+        [this](guint /*button*/, TrGdkModifierType /*state*/, double view_x, double view_y, bool context_menu_requested)
         {
             return on_item_view_button_pressed(
-                *view,
+                *view_,
                 view_x,
                 view_y,
                 context_menu_requested,
                 sigc::mem_fun(*this, &Impl::on_popup_menu));
         },
-        [view](double view_x, double view_y) { return on_item_view_button_released(*view, view_x, view_y); });
+        [this](double view_x, double view_y) { return on_item_view_button_released(*view_, view_x, view_y); });
+
+    // Selected items that get filtered out leave the selection without a selection-changed signal.
+    selection_->signal_items_changed().connect(
+        [this](guint /*position*/, guint /*removed*/, guint /*added*/)
+        {
+            update_view_state();
+            on_selection_changed();
+        });
+    core_->get_model()->signal_items_changed().connect([this](guint /*position*/, guint /*removed*/, guint /*added*/)
+                                                       { update_view_state(); });
+}
+
+void MainWindow::Impl::on_selection_changed()
+{
+    auto const has_selection = !selection_->get_selection()->is_empty();
+    selection_bar_->set_revealed(has_selection);
+
+    signal_selection_changed_.emit();
+}
+
+void MainWindow::Impl::on_toggle_torrent(tr_torrent_id_t const id)
+{
+    auto* const tor = core_->find_torrent(id);
+    if (tor == nullptr)
+    {
+        return;
+    }
+
+    auto const method = tr_torrentStat(tor).activity == TR_STATUS_STOPPED ? TR_KEY_torrent_start : TR_KEY_torrent_stop;
+    auto params = tr_variant::Map{ 1U };
+    params.try_emplace(TR_KEY_ids, Session::to_variant({ id }));
+    core_->exec(method, std::move(params));
+
+    Glib::signal_idle().connect_once([core = core_]() { core->update(); });
+}
+
+void MainWindow::Impl::update_view_state()
+{
+    auto const total = core_->get_model()->get_n_items();
+    auto const visible = selection_->get_n_items();
+
+    main_stack_->set_visible_child(total == 0 ? "empty" : visible == 0 ? "no-results" : "list");
+
+    auto subtitle = std::string{};
+    if (total == 0)
+    {
+        subtitle = {};
+    }
+    else if (visible == total)
+    {
+        subtitle = fmt::format(
+            fmt::runtime(ngettext("{count:L} Torrent", "{count:L} Torrents", total)),
+            fmt::arg("count", total));
+    }
+    else
+    {
+        subtitle = fmt::format(
+            fmt::runtime(ngettext("Showing {count:L} of {total:L} Torrent", "Showing {count:L} of {total:L} Torrents", total)),
+            fmt::arg("count", visible),
+            fmt::arg("total", total));
+    }
+
+    adw_window_title_set_subtitle(window_title_, subtitle.c_str());
+}
+
+void MainWindow::Impl::init_search()
+{
+    search_bar_->connect_entry(*search_entry_);
+    search_bar_->set_key_capture_widget(window_);
+
+    search_entry_->signal_search_changed().connect([this]() { filter_->set_search_text(search_entry_->get_text()); });
+    search_entry_->signal_stop_search().connect([this]() { search_bar_->set_search_mode(false); });
+
+    search_bar_->property_search_mode_enabled().signal_changed().connect(
+        [this]()
+        {
+            if (!search_bar_->get_search_mode())
+            {
+                search_entry_->set_text({});
+                view_->grab_focus();
+            }
+        });
+
+    auto controller = Gtk::ShortcutController::create();
+    controller->set_scope(Gtk::ShortcutScope::MANAGED);
+    controller->add_shortcut(
+        Gtk::Shortcut::create(
+            Gtk::ShortcutTrigger::parse_string("<Control>f"),
+            Gtk::CallbackAction::create(
+                [this](Gtk::Widget& /*widget*/, Glib::VariantBase const& /*args*/)
+                {
+                    search_bar_->set_search_mode(true);
+                    search_entry_->grab_focus();
+                    return true;
+                })));
+    window_.add_controller(controller);
+}
+
+bool MainWindow::Impl::is_sidebar_collapsed() const
+{
+    return adw_overlay_split_view_get_collapsed(split_view_) != FALSE;
+}
+
+void MainWindow::Impl::sync_sidebar_visibility()
+{
+    // A collapsed sidebar overlays the torrent list, so it only appears on request.
+    auto const show = !is_sidebar_collapsed() && gtr_pref_flag_get(TR_KEY_show_filterbar);
+    if ((adw_overlay_split_view_get_show_sidebar(split_view_) != FALSE) != show)
+    {
+        adw_overlay_split_view_set_show_sidebar(split_view_, show ? TRUE : FALSE);
+    }
+}
+
+void MainWindow::Impl::on_sidebar_visibility_changed()
+{
+    if (is_sidebar_collapsed())
+    {
+        return;
+    }
+
+    if (auto const shown = adw_overlay_split_view_get_show_sidebar(split_view_) != FALSE;
+        shown != gtr_pref_flag_get(TR_KEY_show_filterbar))
+    {
+        core_->set_pref(TR_KEY_show_filterbar, shown);
+        gtr_action_set_toggled("show-filterbar", shown);
+    }
+}
+
+void MainWindow::Impl::init_sidebar()
+{
+    auto* const split_view_object = G_OBJECT(split_view_);
+
+    g_signal_connect_swapped(
+        split_view_object,
+        "notify::collapsed",
+        G_CALLBACK(+[](Impl* impl) { impl->sync_sidebar_visibility(); }),
+        this);
+    g_signal_connect_swapped(
+        split_view_object,
+        "notify::show-sidebar",
+        G_CALLBACK(+[](Impl* impl) { impl->on_sidebar_visibility_changed(); }),
+        this);
+
+    filter_->signal_activated().connect(
+        [this]()
+        {
+            if (is_sidebar_collapsed())
+            {
+                adw_overlay_split_view_set_show_sidebar(split_view_, FALSE);
+            }
+        });
+
+    sync_sidebar_visibility();
+}
+
+void MainWindow::Impl::init_menus(Glib::RefPtr<Gtk::Builder> const& builder)
+{
+    gtr_get_widget<Gtk::MenuButton>(builder, "primary_menu_button")
+        ->set_menu_model(gtr_action_get_object<Gio::MenuModel>("primary-menu"));
+
+    auto const torrent_menu = gtr_action_get_object<Gio::MenuModel>("torrent-menu");
+    gtr_get_widget<Gtk::MenuButton>(builder, "header_torrent_menu_button")->set_menu_model(torrent_menu);
+    gtr_get_widget<Gtk::MenuButton>(builder, "selection_torrent_menu_button")->set_menu_model(torrent_menu);
+
+    auto* const add_button = ADW_SPLIT_BUTTON(gtr_get_widget<Gtk::Widget>(builder, "add_button")->gobj());
+    adw_split_button_set_menu_model(add_button, gtr_action_get_object<Gio::MenuModel>("add-menu")->gobj());
+
+    /* speed and ratio limits */
+    auto* gear_button = gtr_get_widget<Gtk::MenuButton>(builder, "gear_button");
+    gear_button->set_menu_model(createOptionsMenu());
+    if (auto* const popover = gear_button->get_popover(); popover != nullptr)
+    {
+        popover->signal_show().connect([this]() { onOptionsClicked(); }, false);
+    }
+
+    /* statistics shown in the status bar */
+    gtr_get_widget<Gtk::MenuButton>(builder, "ratio_button")->set_menu_model(createStatsMenu());
+
+    gtr_get_widget<Gtk::Button>(builder, "reset_filters_button")
+        ->signal_clicked()
+        .connect(
+            [this]()
+            {
+                search_bar_->set_search_mode(false);
+                filter_->reset();
+            });
 }
 
 void MainWindow::Impl::prefsChanged(tr_quark const key)
@@ -265,7 +517,7 @@ void MainWindow::Impl::prefsChanged(tr_quark const key)
         break;
 
     case TR_KEY_show_filterbar:
-        filter_->set_visible(gtr_pref_flag_get(key));
+        sync_sidebar_visibility();
         break;
 
     case TR_KEY_show_toolbar:
@@ -290,31 +542,22 @@ void MainWindow::Impl::prefsChanged(tr_quark const key)
 MainWindow::Impl::~Impl()
 {
     pref_handler_id_.disconnect();
+    g_signal_handlers_disconnect_by_data(split_view_, this);
 }
 
 void MainWindow::Impl::syncAltSpeedButton()
 {
     bool const b = gtr_pref_flag_get(TR_KEY_alt_speed_enabled);
-    alt_speed_button_->set_active(b);
     alt_speed_button_->set_tooltip_text(
         fmt::format(
             fmt::runtime(
-                b ? _("Click to disable Alternative Speed Limits\n ({download_speed} down, {upload_speed} up)") :
-                    _("Click to enable Alternative Speed Limits\n ({download_speed} down, {upload_speed} up)")),
+                b ? _("Click to disable Alternative Speed Limits\n({download_speed} down, {upload_speed} up)") :
+                    _("Click to enable Alternative Speed Limits\n({download_speed} down, {upload_speed} up)")),
             fmt::arg(
                 "download_speed",
                 Speed{ gtr_pref_int_get<size_t>(TR_KEY_alt_speed_down), Speed::Units::KByps }.to_string()),
             fmt::arg("upload_speed", Speed{ gtr_pref_int_get<size_t>(TR_KEY_alt_speed_up), Speed::Units::KByps }.to_string())));
 }
-
-void MainWindow::Impl::alt_speed_toggled_cb()
-{
-    core_->set_pref(TR_KEY_alt_speed_enabled, alt_speed_button_->get_active());
-}
-
-/***
-****  FILTER
-***/
 
 void MainWindow::Impl::onAltSpeedToggledIdle()
 {
@@ -585,18 +828,22 @@ MainWindow::Impl::Impl(
     Glib::RefPtr<Session> const& core)
     : window_(window)
     , core_(core)
-    , scroll_(gtr_get_widget<Gtk::ScrolledWindow>(builder, "torrents_view_scroll"))
-    , view_(gtr_get_widget<TorrentView>(builder, "torrents_view"))
+    , split_view_(ADW_OVERLAY_SPLIT_VIEW(gtr_get_widget<Gtk::Widget>(builder, "split_view")->gobj()))
+    , window_title_(ADW_WINDOW_TITLE(gtr_get_widget<Gtk::Widget>(builder, "window_title")->gobj()))
+    , toast_overlay_(ADW_TOAST_OVERLAY(gtr_get_widget<Gtk::Widget>(builder, "toast_overlay")->gobj()))
+    , view_(gtr_get_widget<Gtk::ListView>(builder, "torrents_view"))
+    , main_stack_(gtr_get_widget<Gtk::Stack>(builder, "main_stack"))
+    , search_bar_(gtr_get_widget<Gtk::SearchBar>(builder, "search_bar"))
+    , search_entry_(gtr_get_widget<Gtk::SearchEntry>(builder, "search_entry"))
+    , selection_bar_(gtr_get_widget<Gtk::ActionBar>(builder, "selection_bar"))
     , toolbar_(gtr_get_widget<Gtk::Widget>(builder, "toolbar"))
     , filter_(gtr_get_widget_derived<FilterBar>(builder, "filterbar", core_))
     , status_(gtr_get_widget<Gtk::Widget>(builder, "statusbar"))
     , ul_lb_(gtr_get_widget<Gtk::Label>(builder, "upload_speed_label"))
     , dl_lb_(gtr_get_widget<Gtk::Label>(builder, "download_speed_label"))
-    , stats_lb_(gtr_get_widget<Gtk::Label>(builder, "statistics_label"))
-    , alt_speed_image_(gtr_get_widget<Gtk::Image>(builder, "alt_speed_button_image"))
+    , stats_lb_(gtr_get_widget<Gtk::Label>(builder, "stats_label"))
     , alt_speed_button_(gtr_get_widget<Gtk::ToggleButton>(builder, "alt_speed_button"))
 {
-    /* make the window */
     window.set_title(Glib::get_application_name());
     window.set_default_size(gtr_pref_int_get<int>(TR_KEY_main_window_width), gtr_pref_int_get<int>(TR_KEY_main_window_height));
 
@@ -607,48 +854,13 @@ MainWindow::Impl::Impl(
 
     window.insert_action_group("win", actions);
 
-    /**
-    *** Statusbar
-    **/
-
-    /* gear */
-    auto* gear_button = gtr_get_widget<Gtk::MenuButton>(builder, "gear_button");
-    gear_button->set_menu_model(createOptionsMenu());
-    for (auto* child = gear_button->get_first_child(); child != nullptr; child = child->get_next_sibling())
-    {
-        if (auto* popover = dynamic_cast<Gtk::Popover*>(child); popover != nullptr)
-        {
-            popover->signal_show().connect([this]() { onOptionsClicked(); }, false);
-            break;
-        }
-    }
-
-    /* turtle */
-    alt_speed_button_->signal_toggled().connect(sigc::mem_fun(*this, &Impl::alt_speed_toggled_cb));
-
-    /* ratio selector */
-    auto* ratio_button = gtr_get_widget<Gtk::MenuButton>(builder, "ratio_button");
-    ratio_button->set_menu_model(createStatsMenu());
-
-    /**
-    *** Workarea
-    **/
-
-    init_view(view_, filter_->get_filter_model());
-
-    {
-        /* this is to determine the maximum width/height for the label */
-        int width = 0;
-        int height = 0;
-        auto const pango_layout = ul_lb_->create_pango_layout("999.99 kB/s");
-        pango_layout->get_pixel_size(width, height);
-        ul_lb_->set_size_request(width, height);
-        dl_lb_->set_size_request(width, height);
-    }
+    init_menus(builder);
+    init_view(filter_->get_filter_model());
+    init_search();
+    init_sidebar();
 
     /* listen for prefs changes that affect the window */
     prefsChanged(TR_KEY_compact_view);
-    prefsChanged(TR_KEY_show_filterbar);
     prefsChanged(TR_KEY_show_statusbar);
     prefsChanged(TR_KEY_statusbar_stats);
     prefsChanged(TR_KEY_show_toolbar);
@@ -660,12 +872,9 @@ MainWindow::Impl::Impl(
         [this](bool const /*is_enabled*/, bool const /*by_user*/)
         { Glib::signal_idle().connect_once([this]() { onAltSpeedToggledIdle(); }); });
 
+    update_view_state();
     refresh();
 }
-
-namespace
-{
-} // namespace
 
 void MainWindow::Impl::updateStats()
 {
@@ -674,7 +883,8 @@ void MainWindow::Impl::updateStats()
     auto const use_session_stats = mode == StatsMode::SessionRatio || mode == StatsMode::SessionTransfer;
     auto const* const ses = core_->get_session();
     auto const stats = use_session_stats ? tr_sessionGetStats(ses) : tr_sessionGetCumulativeStats(ses);
-    stats_lb_->set_text(
+    gtr_label_set_text(
+        *stats_lb_,
         mode == StatsMode::SessionTransfer || mode == StatsMode::TotalTransfer ?
             fmt::format(
                 fmt::runtime(_("Down: {downloaded_size}, Up: {uploaded_size}")),
@@ -685,31 +895,24 @@ void MainWindow::Impl::updateStats()
 
 void MainWindow::Impl::updateSpeeds()
 {
-    auto const* const session = core_->get_session();
-
-    if (session != nullptr)
+    if (core_->get_session() == nullptr)
     {
-        auto dn_count = int{};
-        auto dn_speed = Speed{};
-        auto up_count = int{};
-        auto up_speed = Speed{};
-
-        auto const model = core_->get_model();
-        for (auto i = 0U, count = model->get_n_items(); i < count; ++i)
-        {
-            auto const torrent = gtr_ptr_dynamic_cast<Torrent>(model->get_object(i));
-            dn_count += torrent->get_active_peers_down();
-            dn_speed += torrent->get_speed_down();
-            up_count += torrent->get_active_peers_up();
-            up_speed += torrent->get_speed_up();
-        }
-
-        dl_lb_->set_text(fmt::format(fmt::runtime(_("{download_speed} ▼")), fmt::arg("download_speed", dn_speed.to_string())));
-        dl_lb_->set_visible(dn_count > 0);
-
-        ul_lb_->set_text(fmt::format(fmt::runtime(_("{upload_speed} ▲")), fmt::arg("upload_speed", up_speed.to_string())));
-        ul_lb_->set_visible(dn_count > 0 || up_count > 0);
+        return;
     }
+
+    auto dn_speed = Speed{};
+    auto up_speed = Speed{};
+
+    auto const model = core_->get_model();
+    for (auto i = 0U, count = model->get_n_items(); i < count; ++i)
+    {
+        auto const torrent = gtr_ptr_dynamic_cast<Torrent>(model->get_object(i));
+        dn_speed += torrent->get_speed_down();
+        up_speed += torrent->get_speed_up();
+    }
+
+    gtr_label_set_text(*dl_lb_, dn_speed.to_string());
+    gtr_label_set_text(*ul_lb_, up_speed.to_string());
 }
 
 void MainWindow::refresh()
@@ -726,9 +929,40 @@ void MainWindow::Impl::refresh()
     }
 }
 
-Glib::RefPtr<MainWindow::Impl::TorrentViewSelection> MainWindow::Impl::get_selection() const
+void MainWindow::show_toast(Glib::ustring const& title)
 {
-    return selection_;
+    impl_->show_toast(title);
+}
+
+void MainWindow::Impl::show_toast(Glib::ustring const& title)
+{
+    adw_toast_overlay_add_toast(toast_overlay_, adw_toast_new(title.c_str()));
+}
+
+void MainWindow::show_closing_page(std::function<void()> const& on_quit_now)
+{
+    impl_->show_closing_page(on_quit_now);
+}
+
+void MainWindow::Impl::show_closing_page(std::function<void()> const& on_quit_now)
+{
+    auto* const page = adw_status_page_new();
+    adw_status_page_set_title(ADW_STATUS_PAGE(page), _("Closing Connections…"));
+    adw_status_page_set_description(ADW_STATUS_PAGE(page), _("Sending upload/download totals to tracker…"));
+    adw_status_page_set_paintable(ADW_STATUS_PAGE(page), GDK_PAINTABLE(adw_spinner_paintable_new(nullptr)));
+
+    auto* const button = Gtk::make_managed<Gtk::Button>(_("_Quit Now"), true);
+    button->set_halign(Gtk::Align::CENTER);
+    button->add_css_class("pill");
+    button->signal_clicked().connect(on_quit_now);
+    adw_status_page_set_child(ADW_STATUS_PAGE(page), GTK_WIDGET(button->gobj()));
+
+    auto* const toolbar_view = adw_toolbar_view_new();
+    adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(toolbar_view), adw_header_bar_new());
+    adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(toolbar_view), page);
+
+    adw_application_window_set_content(ADW_APPLICATION_WINDOW(window_.gobj()), toolbar_view);
+    button->grab_focus();
 }
 
 void MainWindow::for_each_selected_torrent(std::function<void(Glib::RefPtr<Torrent> const&)> const& callback) const
@@ -740,19 +974,17 @@ bool MainWindow::for_each_selected_torrent_until(std::function<bool(Glib::RefPtr
 {
     auto const selection = impl_->get_selection();
     auto const model = selection->get_model();
-    bool result = false;
 
     auto const selected_items = selection->get_selection(); // TODO(C++20): Move into the `for`
     for (auto const position : *selected_items)
     {
         if (callback(gtr_ptr_dynamic_cast<Torrent>(model->get_object(position))))
         {
-            result = true;
-            break;
+            return true;
         }
     }
 
-    return result;
+    return false;
 }
 
 void MainWindow::select_all()

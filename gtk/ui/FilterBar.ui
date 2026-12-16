@@ -2,32 +2,47 @@
 <interface domain="transmission-gtk">
   <requires lib="gtk" version="4.0"/>
   <template class="gtkmm__CustomObject_9FilterBar" parent="GtkBox">
-    <property name="spacing">3</property>
+    <property name="orientation">vertical</property>
     <child>
-      <object class="GtkLabel" id="show_label">
-        <property name="label" translatable="yes">_Show:</property>
-        <property name="use-underline">1</property>
-        <property name="mnemonic-widget">show_mode_combo</property>
-      </object>
-    </child>
-    <child>
-      <object class="GtkComboBox" id="show_mode_combo">
-        <property name="hexpand">1</property>
-        <property name="margin-end">6</property>
-      </object>
-    </child>
-    <child>
-      <object class="GtkComboBox" id="tracker_combo">
-        <property name="hexpand">1</property>
-        <property name="width-request">170</property>
-        <property name="margin-end">6</property>
-      </object>
-    </child>
-    <child>
-      <object class="GtkEntry" id="text_entry">
-        <property name="hexpand">1</property>
-        <property name="focusable">1</property>
-        <property name="secondary-icon-name">edit-clear</property>
+      <object class="GtkScrolledWindow">
+        <property name="vexpand">True</property>
+        <property name="hscrollbar-policy">never</property>
+        <property name="child">
+          <object class="GtkBox">
+            <property name="orientation">vertical</property>
+            <child>
+              <object class="GtkListBox" id="status_list">
+                <accessibility>
+                  <property name="label" translatable="yes">Status</property>
+                </accessibility>
+                <style>
+                  <class name="navigation-sidebar"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="tracker_header">
+                <property name="label" translatable="yes">Trackers</property>
+                <property name="xalign">0</property>
+                <style>
+                  <class name="tr-sidebar-heading"/>
+                  <class name="heading"/>
+                  <class name="dim-label"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkListBox" id="tracker_list">
+                <accessibility>
+                  <property name="label" translatable="yes">Trackers</property>
+                </accessibility>
+                <style>
+                  <class name="navigation-sidebar"/>
+                </style>
+              </object>
+            </child>
+          </object>
+        </property>
       </object>
     </child>
   </template>

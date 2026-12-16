@@ -1,18 +1,98 @@
-@define-color tr_transfer_down_color #5379a9;
-@define-color tr_transfer_up_color #26a955;
-@define-color tr_transfer_idle_color #636363;
-@define-color tr_error_color #ff453a;
+/* Torrent list */
 
-.tr-workarea.frame {
-    border-left-width: 0;
-    border-right-width: 0;
-    border-radius: 0;
+.tr-list-item.tr-full {
+    margin: 9px 6px 9px 12px;
 }
+
+.tr-list-item.tr-compact {
+    margin: 3px 6px 3px 12px;
+}
+
+.tr-list-item .tr-name {
+    font-weight: 600;
+}
+
+.tr-list-item.tr-paused > .tr-row-content {
+    opacity: 0.6;
+}
+
+.tr-list-item progressbar.tr-progress > trough,
+.tr-list-item progressbar.tr-progress > trough > progress {
+    min-height: 6px;
+    border-radius: 999px;
+}
+
+.tr-list-item.tr-compact progressbar.tr-progress > trough {
+    min-width: 72px;
+}
+
+.tr-list-item.tr-transfer-down progressbar > trough > progress {
+    background-color: var(--accent-bg-color);
+}
+
+.tr-list-item.tr-transfer-up progressbar > trough > progress {
+    background-color: var(--success-bg-color);
+}
+
+.tr-list-item.tr-transfer-idle progressbar > trough > progress {
+    background-color: color-mix(in srgb, currentColor 40%, transparent);
+}
+
+.tr-list-item.tr-error progressbar > trough > progress {
+    background-color: var(--error-bg-color);
+}
+
+.tr-list-item.tr-error .tr-status {
+    color: var(--error-color);
+    opacity: 1;
+}
+
+.tr-list-item .tr-toggle {
+    min-width: 34px;
+    min-height: 34px;
+}
+
+/* Sidebar */
+
+.tr-sidebar-heading {
+    margin: 12px 18px 3px 18px;
+}
+
+.tr-sidebar-count {
+    opacity: 0.55;
+    font-size: smaller;
+}
+
+/* Status bar */
+
+.tr-statusbar {
+    padding: 3px 6px;
+}
+
+.tr-statusbar menubutton label {
+    font-weight: normal;
+}
+
+.tr-speed-down image {
+    color: var(--accent-color);
+}
+
+.tr-speed-up image {
+    color: var(--success-color);
+}
+
+/* Dialogs */
 
 .tr-message-log.frame {
     border-left-width: 0;
     border-right-width: 0;
     border-bottom-width: 0;
+    border-radius: 0;
+}
+
+.tr-workarea.frame {
+    border-left-width: 0;
+    border-right-width: 0;
     border-radius: 0;
 }
 
@@ -35,52 +115,6 @@
 
 .tr-small {
     font-size: small;
-}
-
-.tr-workarea row {
-    margin: 0;
-    padding: 3px;
-}
-
-row .tr-list-item label {
-    margin: 0;
-    padding: 0;
-}
-
-row .tr-list-item.tr-compact progressbar trough {
-    min-width: 50px;
-}
-
-row .tr-list-item.tr-compact progressbar trough,
-row .tr-list-item.tr-compact progressbar progress {
-    min-height: 3px;
-}
-
-row .tr-list-item.tr-compact .tr-status {
-    margin-left: 3px;
-    margin-right: 3px;
-}
-
-row .tr-list-item.tr-transfer-down progressbar progress {
-    background-image: none;
-    background-color: @tr_transfer_down_color;
-    border-color: @tr_transfer_down_color;
-}
-
-row .tr-list-item.tr-transfer-up progressbar progress {
-    background-image: none;
-    background-color: @tr_transfer_up_color;
-    border-color: @tr_transfer_up_color;
-}
-
-row .tr-list-item.tr-transfer-idle progressbar progress {
-    background-image: none;
-    background-color: @tr_transfer_idle_color;
-    border-color: @tr_transfer_idle_color;
-}
-
-row:not(:selected) .tr-list-item.tr-error label {
-    color: @tr_error_color;
 }
 
 frame,

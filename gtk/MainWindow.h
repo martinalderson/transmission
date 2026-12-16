@@ -6,10 +6,12 @@
 
 #include <giomm/actiongroup.h>
 #include <glibmm/refptr.h>
+#include <glibmm/ustring.h>
 #include <gtkmm/application.h>
 #include <gtkmm/applicationwindow.h>
 #include <gtkmm/builder.h>
 
+#include <functional>
 #include <memory>
 
 class Session;
@@ -43,6 +45,11 @@ public:
 
     void set_busy(bool isBusy);
     void refresh();
+
+    void show_toast(Glib::ustring const& title);
+
+    // Replaces the window content with a "closing connections" page.
+    void show_closing_page(std::function<void()> const& on_quit_now);
 
     sigc::signal<void()>& signal_selection_changed();
 

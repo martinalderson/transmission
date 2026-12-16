@@ -8,9 +8,9 @@
 #include <giomm/listmodel.h>
 #include <glibmm/extraclassinit.h>
 #include <glibmm/refptr.h>
+#include <glibmm/ustring.h>
 #include <gtkmm/box.h>
 #include <gtkmm/builder.h>
-#include <gtkmm/treemodel.h>
 
 #include <memory>
 
@@ -26,6 +26,7 @@ private:
     static void instance_init(GTypeInstance* instance, void* klass);
 };
 
+// Sidebar listing torrent activity states and trackers; selecting one filters the torrent list.
 class FilterBar
     : public FilterBarExtraInit
     , public Gtk::Box
@@ -42,7 +43,15 @@ public:
     FilterBar& operator=(FilterBar const&) = delete;
     ~FilterBar() override;
 
-    Glib::RefPtr<Model> get_filter_model() const;
+    [[nodiscard]] Glib::RefPtr<Model> get_filter_model() const;
+
+    void set_search_text(Glib::ustring const& text);
+
+    // Selects the "All" status and "All Trackers" rows.
+    void reset();
+
+    // Emitted when the user picks a status or tracker row.
+    sigc::signal<void()>& signal_activated();
 
 private:
     class Impl;

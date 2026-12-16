@@ -548,6 +548,11 @@ std::vector<Glib::ustring> Torrent::Impl::get_css_classes() const
         fmt::format("tr-transfer-{}", get_activity_direction(cache_.activity)),
     });
 
+    if (cache_.activity == TR_STATUS_STOPPED)
+    {
+        result.emplace_back("tr-paused");
+    }
+
     if (cache_.error_code != tr_stat::Error::Ok)
     {
         result.emplace_back("tr-error");
