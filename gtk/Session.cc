@@ -35,12 +35,7 @@
 #include <glibmm/miscutils.h>
 #include <glibmm/stringutils.h>
 #include <glibmm/variant.h>
-
-#if GTKMM_CHECK_VERSION(4, 0, 0)
 #include <gtkmm/sortlistmodel.h>
-#else
-#include <gtkmm/treemodelsort.h>
-#endif
 
 #include <fmt/format.h>
 
@@ -167,7 +162,7 @@ private:
     void on_file_changed_in_watchdir(
         Glib::RefPtr<Gio::File> const& file,
         Glib::RefPtr<Gio::File> const& other_type,
-        IF_GLIBMM2_68(Gio::FileMonitor::Event, Gio::FileMonitorEvent) event_type);
+        Gio::FileMonitor::Event event_type);
 
     void on_pref_changed(tr_quark key);
 
@@ -406,9 +401,9 @@ void Session::Impl::watchdir_monitor_file(Glib::RefPtr<Gio::File> const& file)
 void Session::Impl::on_file_changed_in_watchdir(
     Glib::RefPtr<Gio::File> const& file,
     Glib::RefPtr<Gio::File> const& /*other_type*/,
-    IF_GLIBMM2_68(Gio::FileMonitor::Event, Gio::FileMonitorEvent) event_type)
+    Gio::FileMonitor::Event event_type)
 {
-    if (event_type == TR_GIO_FILE_MONITOR_EVENT(CREATED))
+    if (event_type == Gio::FileMonitor::Event::CREATED)
     {
         watchdir_monitor_file(file);
     }
@@ -1038,7 +1033,7 @@ bool gtr_inhibit_hibernation(guint32& cookie)
 
     try
     {
-        auto const connection = Gio::DBus::Connection::get_sync(TR_GIO_DBUS_BUS_TYPE(SESSION));
+        auto const connection = Gio::DBus::Connection::get_sync(Gio::DBus::BusType::SESSION);
 
         auto response = connection->call_sync(
             std::string(SessionManagerObjectPath),
@@ -1074,7 +1069,7 @@ void gtr_uninhibit_hibernation(guint inhibit_cookie)
 {
     try
     {
-        auto const connection = Gio::DBus::Connection::get_sync(TR_GIO_DBUS_BUS_TYPE(SESSION));
+        auto const connection = Gio::DBus::Connection::get_sync(Gio::DBus::BusType::SESSION);
 
         connection->call_sync(
             std::string(SessionManagerObjectPath),

@@ -5,8 +5,6 @@
 
 #pragma once
 
-#include "GtkCompat.h"
-
 #include <giomm/listmodel.h>
 #include <glibmm/object.h>
 #include <glibmm/refptr.h>
@@ -38,7 +36,7 @@ class ListModelAdapter
         sigc::connection notify_tag;
     };
 
-    using TrTreeModelFlags = IF_GTKMM4(Gtk::TreeModel::Flags, Gtk::TreeModelFlags);
+    using TrTreeModelFlags = Gtk::TreeModel::Flags;
 
 public:
     template<typename T>

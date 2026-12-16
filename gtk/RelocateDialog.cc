@@ -5,7 +5,6 @@
 
 #include "RelocateDialog.h"
 
-#include "GtkCompat.h"
 #include "PathButton.h"
 #include "Prefs.h" /* gtr_pref_string_get */
 #include "Session.h"
@@ -97,8 +96,8 @@ bool RelocateDialog::Impl::onTimer()
             *message_dialog_,
             _("Couldn't move torrent"),
             false,
-            TR_GTK_MESSAGE_TYPE(ERROR),
-            TR_GTK_BUTTONS_TYPE(CLOSE),
+            Gtk::MessageType::ERROR,
+            Gtk::ButtonsType::CLOSE,
             true);
 
         d->signal_response().connect(
@@ -132,7 +131,7 @@ bool RelocateDialog::Impl::onTimer()
 
 void RelocateDialog::Impl::onResponse(int response)
 {
-    if (response == TR_GTK_RESPONSE_TYPE(APPLY))
+    if (response == Gtk::ResponseType::APPLY)
     {
         auto const location = chooser_->get_filename();
 
@@ -143,11 +142,11 @@ void RelocateDialog::Impl::onResponse(int response)
             dialog_,
             Glib::ustring(),
             false,
-            TR_GTK_MESSAGE_TYPE(INFO),
-            TR_GTK_BUTTONS_TYPE(CLOSE),
+            Gtk::MessageType::INFO,
+            Gtk::ButtonsType::CLOSE,
             true);
         message_dialog_->set_secondary_text(_("This may take a moment…"));
-        message_dialog_->set_response_sensitive(TR_GTK_RESPONSE_TYPE(CLOSE), false);
+        message_dialog_->set_response_sensitive(Gtk::ResponseType::CLOSE, false);
         message_dialog_->show();
 
         /* remember this location for the next torrent */
@@ -202,7 +201,7 @@ RelocateDialog::Impl::Impl(
     , chooser_(gtr_get_widget_derived<PathButton>(builder, "new_location_button"))
     , move_tb_(gtr_get_widget<Gtk::CheckButton>(builder, "move_data_radio"))
 {
-    dialog_.set_default_response(TR_GTK_RESPONSE_TYPE(CANCEL));
+    dialog_.set_default_response(Gtk::ResponseType::CANCEL);
     dialog_.signal_response().connect(sigc::mem_fun(*this, &Impl::onResponse));
 
     auto recent_dirs = gtr_get_recent_dirs("relocate");

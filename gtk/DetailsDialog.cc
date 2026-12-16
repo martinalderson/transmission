@@ -7,7 +7,6 @@
 
 #include "Actions.h"
 #include "FileList.h"
-#include "GtkCompat.h"
 #include "HigWorkarea.h" // GUI_PAD, GUI_PAD_BIG, GUI_PAD_SMALL
 #include "Prefs.h"
 #include "PrefsDialog.h"
@@ -1532,7 +1531,7 @@ void setPeerViewColumns(Gtk::TreeView* peer_view)
             r->property_yalign() = 0.5F;
             c = Gtk::make_managed<Gtk::TreeViewColumn>(Glib::ustring(), *r);
             c->add_attribute(r->property_icon_name(), *col);
-            c->set_sizing(TR_GTK_TREE_VIEW_COLUMN_SIZING(FIXED));
+            c->set_sizing(Gtk::TreeViewColumn::Sizing::FIXED);
             c->set_fixed_width(20);
         }
         else if (*col == peer_cols.download_request_count_string)
@@ -1649,7 +1648,7 @@ void DetailsDialog::Impl::peer_page_init(Glib::RefPtr<Gtk::Builder> const& build
 
     {
         auto* r = Gtk::make_managed<Gtk::CellRendererText>();
-        r->property_ellipsize() = TR_PANGO_ELLIPSIZE_MODE(END);
+        r->property_ellipsize() = Pango::EllipsizeMode::END;
         auto* c = Gtk::make_managed<Gtk::TreeViewColumn>(_("Web Seeds"), *r);
         c->add_attribute(r->property_text(), webseed_cols.url);
         c->set_expand(true);
@@ -1669,7 +1668,7 @@ void DetailsDialog::Impl::peer_page_init(Glib::RefPtr<Gtk::Builder> const& build
 
     peer_store_ = Gtk::ListStore::create(peer_cols);
     auto m = Gtk::TreeModelSort::create(peer_store_);
-    m->set_sort_column(peer_cols.progress, TR_GTK_SORT_TYPE(DESCENDING));
+    m->set_sort_column(peer_cols.progress, Gtk::SortType::DESCENDING);
 
     peer_view_->set_model(m);
     peer_view_->set_has_tooltip(true);
@@ -2150,7 +2149,7 @@ void EditTrackersDialog::on_response(int response)
 {
     bool do_destroy = true;
 
-    if (response == TR_GTK_RESPONSE_TYPE(ACCEPT))
+    if (response == Gtk::ResponseType::ACCEPT)
     {
         auto const text_buffer = urls_view_->get_buffer();
 
@@ -2166,8 +2165,8 @@ void EditTrackersDialog::on_response(int response)
                     *this,
                     _("List contains invalid URLs"),
                     false,
-                    TR_GTK_MESSAGE_TYPE(ERROR),
-                    TR_GTK_BUTTONS_TYPE(CLOSE),
+                    Gtk::MessageType::ERROR,
+                    Gtk::ButtonsType::CLOSE,
                     true);
                 w->set_secondary_text(_("Please correct the errors and try again."));
                 w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
@@ -2254,12 +2253,8 @@ AddTrackerDialog::AddTrackerDialog(
     set_title(fmt::format(fmt::runtime(_("{torrent_name} - Add Tracker")), fmt::arg("torrent_name", tr_torrentName(torrent))));
     set_transient_for(parent);
 
-    auto* const accept = get_widget_for_response(TR_GTK_RESPONSE_TYPE(ACCEPT));
-#if GTKMM_CHECK_VERSION(4, 0, 0)
+    auto* const accept = get_widget_for_response(Gtk::ResponseType::ACCEPT);
     set_default_widget(*accept);
-#else
-    set_default(*accept);
-#endif
 
     gtr_paste_clipboard_url_into_entry(*url_entry_);
 }
@@ -2278,7 +2273,7 @@ void AddTrackerDialog::on_response(int response)
 {
     bool destroy = true;
 
-    if (response == TR_GTK_RESPONSE_TYPE(ACCEPT))
+    if (response == Gtk::ResponseType::ACCEPT)
     {
         auto const url = gtr_str_strip(url_entry_->get_text());
 
@@ -2373,7 +2368,7 @@ void DetailsDialog::Impl::tracker_page_init(Glib::RefPtr<Gtk::Builder> const& /*
 
     {
         auto* r = Gtk::make_managed<Gtk::CellRendererText>();
-        r->property_ellipsize() = TR_PANGO_ELLIPSIZE_MODE(END);
+        r->property_ellipsize() = Pango::EllipsizeMode::END;
         r->property_xpad() = GUI_PAD_SMALL;
         r->property_ypad() = pad;
         c->pack_start(*r, true);
@@ -2407,7 +2402,7 @@ void DetailsDialog::Impl::refresh()
 
     if (torrents.empty())
     {
-        dialog_.response(TR_GTK_RESPONSE_TYPE(CLOSE));
+        dialog_.response(Gtk::ResponseType::CLOSE);
     }
 }
 
@@ -2415,11 +2410,7 @@ void DetailsDialog::Impl::on_details_window_size_allocated()
 {
     int w = 0;
     int h = 0;
-#if GTKMM_CHECK_VERSION(4, 0, 0)
     dialog_.get_default_size(w, h);
-#else
-    dialog_.get_size(w, h);
-#endif
     gtr_pref_int_set(TR_KEY_details_window_width, w);
     gtr_pref_int_set(TR_KEY_details_window_height, h);
 }
@@ -2491,14 +2482,9 @@ DetailsDialog::Impl::Impl(DetailsDialog& dialog, Glib::RefPtr<Gtk::Builder> cons
     /* return saved window size */
     auto const width = gtr_pref_int_get<int>(TR_KEY_details_window_width);
     auto const height = gtr_pref_int_get<int>(TR_KEY_details_window_height);
-#if GTKMM_CHECK_VERSION(4, 0, 0)
     dialog_.set_default_size(width, height);
     dialog_.property_default_width().signal_changed().connect(sigc::mem_fun(*this, &Impl::on_details_window_size_allocated));
     dialog_.property_default_height().signal_changed().connect(sigc::mem_fun(*this, &Impl::on_details_window_size_allocated));
-#else
-    dialog_.resize(width, height);
-    dialog_.signal_size_allocate().connect(sigc::hide<0>(sigc::mem_fun(*this, &Impl::on_details_window_size_allocated)));
-#endif
 
     dialog_.signal_response().connect(sigc::hide<0>(sigc::mem_fun(dialog_, &DetailsDialog::close)));
 

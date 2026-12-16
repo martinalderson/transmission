@@ -25,7 +25,6 @@ target_sources(${TR_NAME}-gtk
         Flags.h
         FreeSpaceLabel.cc
         FreeSpaceLabel.h
-        GtkCompat.h
         HigWorkarea.h
         IconCache.cc
         IconCache.h
@@ -60,12 +59,8 @@ target_sources(${TR_NAME}-gtk
         SortListModel.hh
         StatsDialog.cc
         StatsDialog.h
-        SystemTrayIcon.cc
-        SystemTrayIcon.h
         Torrent.cc
         Torrent.h
-        TorrentCellRenderer.cc
-        TorrentCellRenderer.h
         TorrentFilter.cc
         TorrentFilter.h
         TorrentSorter.cc
@@ -73,74 +68,30 @@ target_sources(${TR_NAME}-gtk
         Utils.cc
         Utils.h)
 
-tr_allow_compile_if(
-    [=[[GTK_VERSION EQUAL 3]]=]
-        TorrentCellRenderer.cc)
-
 target_sources(${TR_NAME}-gtk
     PRIVATE
-        ui/gtk3/AddTrackerDialog.ui
-        ui/gtk3/DetailsDialog.ui
-        ui/gtk3/EditTrackersDialog.ui
-        ui/gtk3/FilterBar.ui
-        ui/gtk3/MainWindow.ui
-        ui/gtk3/MakeDialog.ui
-        ui/gtk3/MakeProgressDialog.ui
-        ui/gtk3/MessageLogWindow.ui
-        ui/gtk3/OptionsDialog.ui
-        ui/gtk3/PrefsDialog.ui
-        ui/gtk3/RelocateDialog.ui
-        ui/gtk3/StatsDialog.ui
-        ui/gtk3/TorrentUrlChooserDialog.ui)
+        ui/AddTrackerDialog.ui
+        ui/DetailsDialog.ui
+        ui/EditTrackersDialog.ui
+        ui/FilterBar.ui
+        ui/MainWindow.ui
+        ui/MakeDialog.ui
+        ui/MakeProgressDialog.ui
+        ui/MessageLogWindow.ui
+        ui/OptionsDialog.ui
+        ui/PrefsDialog.ui
+        ui/RelocateDialog.ui
+        ui/StatsDialog.ui
+        ui/TorrentListItemCompact.ui
+        ui/TorrentListItemFull.ui
+        ui/TorrentUrlChooserDialog.ui)
 
-source_group(Ui/GTK3
-    REGULAR_EXPRESSION [[ui/gtk3/.*\.ui$]])
-
-target_sources(${TR_NAME}-gtk
-    PRIVATE
-        ui/gtk4/AddTrackerDialog.ui
-        ui/gtk4/DetailsDialog.ui
-        ui/gtk4/EditTrackersDialog.ui
-        ui/gtk4/FilterBar.ui
-        ui/gtk4/MainWindow.ui
-        ui/gtk4/MakeDialog.ui
-        ui/gtk4/MakeProgressDialog.ui
-        ui/gtk4/MessageLogWindow.ui
-        ui/gtk4/OptionsDialog.ui
-        ui/gtk4/PrefsDialog.ui
-        ui/gtk4/RelocateDialog.ui
-        ui/gtk4/StatsDialog.ui
-        ui/gtk4/TorrentListItemCompact.ui
-        ui/gtk4/TorrentListItemFull.ui
-        ui/gtk4/TorrentUrlChooserDialog.ui)
-
-source_group(Ui/GTK4
-    REGULAR_EXPRESSION [[ui/gtk4/.*\.ui$]])
-
-if(WITH_APPINDICATOR)
-    set_property(
-        SOURCE SystemTrayIcon.cc
-        APPEND
-        PROPERTY COMPILE_DEFINITIONS
-            HAVE_APPINDICATOR)
-    if(APPINDICATOR_IS_AYATANA)
-        set_property(
-            SOURCE SystemTrayIcon.cc
-            APPEND
-            PROPERTY COMPILE_DEFINITIONS
-                APPINDICATOR_IS_AYATANA)
-    endif()
-endif()
-
-if(GTK_VERSION EQUAL 4)
-    set(UI_SUBDIR ui/gtk4)
-else()
-    set(UI_SUBDIR ui/gtk3)
-endif()
+source_group(Ui
+    REGULAR_EXPRESSION [[ui/.*\.ui$]])
 
 tr_target_glib_resources(${TR_NAME}-gtk
     transmission.gresource.xml
-    ${UI_SUBDIR}/transmission-ui.gresource.xml)
+    ui/transmission-ui.gresource.xml)
 
 if(ENABLE_NLS)
     set(DESKTOP_FILE "${CMAKE_CURRENT_BINARY_DIR}/${TR_NAME}-gtk.desktop")
@@ -175,17 +126,12 @@ target_include_directories(${TR_NAME}-gtk
     PRIVATE
         ${CMAKE_CURRENT_BINARY_DIR})
 
-target_include_directories(${TR_NAME}-gtk SYSTEM
-    PRIVATE
-        $<$<BOOL:${WITH_APPINDICATOR}>:${APPINDICATOR_INCLUDE_DIRS}>)
-
 target_link_libraries(${TR_NAME}-gtk
     PRIVATE
         ${TR_NAME}-app
         ${TR_NAME}
         transmission::gtk_impl
-        transmission::fmt-header-only
-        $<$<BOOL:${WITH_APPINDICATOR}>:${APPINDICATOR_LIBRARIES}>)
+        transmission::fmt-header-only)
 
 if(MSVC)
     tr_append_target_property(${TR_NAME}-gtk LINK_FLAGS "/ENTRY:mainCRTStartup")

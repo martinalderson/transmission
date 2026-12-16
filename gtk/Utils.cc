@@ -19,6 +19,7 @@
 #include <libtransmission/version.h> /* SHORT_VERSION_STRING */
 #include <libtransmission/web-utils.h>
 
+#include <gdkmm/clipboard.h>
 #include <gdkmm/display.h>
 #include <giomm/appinfo.h>
 #include <giomm/asyncresult.h>
@@ -29,20 +30,13 @@
 #include <glibmm/quark.h>
 #include <glibmm/spawn.h>
 #include <gtkmm/cellrenderertext.h>
+#include <gtkmm/eventcontroller.h>
+#include <gtkmm/gesture.h>
+#include <gtkmm/gestureclick.h>
 #include <gtkmm/liststore.h>
 #include <gtkmm/messagedialog.h>
 #include <gtkmm/treemodel.h>
 #include <gtkmm/treemodelcolumn.h>
-
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-#include <gdkmm/clipboard.h>
-#include <gtkmm/eventcontroller.h>
-#include <gtkmm/gesture.h>
-#include <gtkmm/gestureclick.h>
-#else
-#include <gdkmm/window.h>
-#include <gtkmm/clipboard.h>
-#endif
 
 #include <fmt/format.h>
 
@@ -55,7 +49,7 @@
 #include <gdk/gdk.h>
 #include <gtk/gtk.h>
 
-#if GTK_CHECK_VERSION(4, 0, 0) && defined(GDK_WINDOWING_X11)
+#if defined(GDK_WINDOWING_X11)
 #include <optional>
 
 #include <gdk/x11/gdkx.h>
@@ -290,8 +284,8 @@ void gtr_add_torrent_error_dialog(Gtk::Widget& child, tr_torrent* duplicate_torr
         gtr_widget_get_window(child),
         _("Couldn't open torrent"),
         false,
-        TR_GTK_MESSAGE_TYPE(ERROR),
-        TR_GTK_BUTTONS_TYPE(CLOSE));
+        Gtk::MessageType::ERROR,
+        Gtk::ButtonsType::CLOSE);
     w->set_secondary_text(secondary);
     w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
     w->show();
@@ -327,8 +321,6 @@ bool on_item_view_button_pressed(
 
     return false;
 }
-
-#if GTKMM_CHECK_VERSION(4, 0, 0)
 
 namespace
 {
@@ -383,8 +375,6 @@ bool on_item_view_button_pressed(
     return false;
 }
 
-#endif
-
 /* if the user clicked in an empty area of the list,
  * clear all the selections. */
 bool on_item_view_button_released(Gtk::TreeView& view, double event_x, double event_y)
@@ -397,8 +387,6 @@ bool on_item_view_button_released(Gtk::TreeView& view, double event_x, double ev
     return false;
 }
 
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-
 bool on_item_view_button_released(Gtk::ListView& view, double event_x, double event_y)
 {
     if (!get_position_from_allocation(view, event_x, event_y).has_value())
@@ -409,12 +397,8 @@ bool on_item_view_button_released(Gtk::ListView& view, double event_x, double ev
     return false;
 }
 
-#endif
-
 namespace
 {
-
-#if GTKMM_CHECK_VERSION(4, 0, 0)
 
 std::pair<int, int> convert_widget_to_bin_window_coords(Gtk::TreeView const& view, int view_x, int view_y)
 {
@@ -429,15 +413,12 @@ std::pair<int, int> convert_widget_to_bin_window_coords(Gtk::ListView const& /*v
     return { view_x, view_y };
 }
 
-#endif
-
 template<typename T>
 void setup_item_view_button_event_handling_impl(
     T& view,
     std::function<bool(guint, TrGdkModifierType, double, double, bool)> const& press_callback,
     std::function<bool(double, double)> const& release_callback)
 {
-#if GTKMM_CHECK_VERSION(4, 0, 0)
     auto controller = Gtk::GestureClick::create();
     controller->set_button(0);
     controller->set_propagation_phase(Gtk::PropagationPhase::CAPTURE);
@@ -454,7 +435,7 @@ void setup_item_view_button_event_handling_impl(
                 auto* const sequence = controller->get_current_sequence();
                 auto const event = controller->get_last_event(sequence);
 
-                if (event->get_event_type() == TR_GDK_EVENT_TYPE(BUTTON_PRESS) &&
+                if (event->get_event_type() == Gdk::Event::Type::BUTTON_PRESS &&
                     press_callback(
                         event->get_button(),
                         event->get_modifier_state(),
@@ -480,27 +461,13 @@ void setup_item_view_button_event_handling_impl(
                 auto* const sequence = controller->get_current_sequence();
                 auto const event = controller->get_last_event(sequence);
 
-                if (event->get_event_type() == TR_GDK_EVENT_TYPE(BUTTON_RELEASE) && release_callback(event_x, event_y))
+                if (event->get_event_type() == Gdk::Event::Type::BUTTON_RELEASE && release_callback(event_x, event_y))
                 {
                     controller->set_sequence_state(sequence, Gtk::EventSequenceState::CLAIMED);
                 }
             });
     }
     view.add_controller(controller);
-#else
-    if (press_callback)
-    {
-        view.signal_button_press_event().connect(
-            [press_callback](GdkEventButton* event)
-            { return press_callback(event->button, event->state, event->x, event->y, event->button == GDK_BUTTON_SECONDARY); },
-            false);
-    }
-    if (release_callback)
-    {
-        view.signal_button_release_event().connect([release_callback](GdkEventButton* event)
-                                                   { return release_callback(event->x, event->y); });
-    }
-#endif
 }
 
 } // namespace
@@ -513,8 +480,6 @@ void setup_item_view_button_event_handling(
     setup_item_view_button_event_handling_impl(view, press_callback, release_callback);
 }
 
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-
 void setup_item_view_button_event_handling(
     Gtk::ListView& view,
     std::function<bool(guint, TrGdkModifierType, double, double, bool)> const& press_callback,
@@ -522,8 +487,6 @@ void setup_item_view_button_event_handling(
 {
     setup_item_view_button_event_handling_impl(view, press_callback, release_callback);
 }
-
-#endif
 
 bool gtr_file_trash_or_remove(std::string_view const filename, tr_error* error)
 {
@@ -546,7 +509,7 @@ bool gtr_file_trash_or_remove(std::string_view const filename, tr_error* error)
         }
         catch (Glib::Error const& e)
         {
-            error->set(e.code(), TR_GLIB_EXCEPTION_WHAT(e));
+            error->set(e.code(), e.what());
             gtr_message(
                 fmt::format(
                     fmt::runtime(_("Couldn't move '{path}' to trash: {error} ({error_code})")),
@@ -565,7 +528,7 @@ bool gtr_file_trash_or_remove(std::string_view const filename, tr_error* error)
         }
         catch (Glib::Error const& e)
         {
-            error->set(e.code(), TR_GLIB_EXCEPTION_WHAT(e));
+            error->set(e.code(), e.what());
             gtr_message(
                 fmt::format(
                     fmt::runtime(_("Couldn't remove '{path}': {error} ({error_code})")),
@@ -660,7 +623,7 @@ void gtr_open_uri(std::string_view const uri)
 
     try
     {
-        Glib::spawn_async({}, std::vector<std::string>{ "xdg-open", uri_str }, TR_GLIB_SPAWN_FLAGS(SEARCH_PATH));
+        Glib::spawn_async({}, std::vector<std::string>{ "xdg-open", uri_str }, Glib::SpawnFlags::SEARCH_PATH);
         return;
     }
     catch (Glib::SpawnError const& e)
@@ -716,7 +679,7 @@ void gtr_combo_box_set_active_enum(Gtk::ComboBox& combo, int value)
     {
         if (row.get_value(column) == value)
         {
-            combo.set_active(TR_GTK_TREE_MODEL_CHILD_ITER(row));
+            combo.set_active(row.get_iter());
             return;
         }
     }
@@ -788,13 +751,6 @@ void gtr_widget_set_visible(Gtk::Widget& widget, bool is_visible)
 
         for (auto* const top_level_window : Gtk::Window::list_toplevels())
         {
-#if !GTKMM_CHECK_VERSION(4, 0, 0)
-            if (top_level_window->get_window_type() != Gtk::WINDOW_TOPLEVEL)
-            {
-                continue;
-            }
-#endif
-
             if (top_level_window->get_transient_for() != window || top_level_window->get_visible() == is_visible)
             {
                 continue;
@@ -827,7 +783,7 @@ void gtr_widget_set_visible(Gtk::Widget& widget, bool is_visible)
 
 Gtk::Window& gtr_widget_get_window(Gtk::Widget& widget)
 {
-    if (auto* const window = dynamic_cast<Gtk::Window*>(TR_GTK_WIDGET_GET_ROOT(widget)); window != nullptr)
+    if (auto* const window = dynamic_cast<Gtk::Window*>(widget.get_root()); window != nullptr)
     {
         return *window;
     }
@@ -841,37 +797,26 @@ Gtk::Window& gtr_widget_get_window(Gtk::Widget& widget)
 
 void gtr_window_set_skip_taskbar_hint([[maybe_unused]] Gtk::Window& window, [[maybe_unused]] bool value)
 {
-#if GTK_CHECK_VERSION(4, 0, 0)
 #if defined(GDK_WINDOWING_X11)
     if (auto* const surface = Glib::unwrap(window.get_surface()); GDK_IS_X11_SURFACE(surface))
     {
         gdk_x11_surface_set_skip_taskbar_hint(surface, value ? TRUE : FALSE);
     }
 #endif
-#else
-    window.set_skip_taskbar_hint(value);
-#endif
 }
 
 void gtr_window_set_urgency_hint([[maybe_unused]] Gtk::Window& window, [[maybe_unused]] bool value)
 {
-#if GTK_CHECK_VERSION(4, 0, 0)
 #if defined(GDK_WINDOWING_X11)
     if (auto* const surface = Glib::unwrap(window.get_surface()); GDK_IS_X11_SURFACE(surface))
     {
         gdk_x11_surface_set_urgency_hint(surface, value ? TRUE : FALSE);
     }
 #endif
-#else
-    window.set_urgency_hint(value);
-#endif
 }
 
 void gtr_window_raise([[maybe_unused]] Gtk::Window& window)
 {
-#if !GTKMM_CHECK_VERSION(4, 0, 0)
-    window.get_window()->raise();
-#endif
 }
 
 // ---
@@ -884,8 +829,8 @@ void gtr_unrecognized_url_dialog(Gtk::Widget& parent, Glib::ustring const& url)
         gtr_widget_get_window(parent),
         fmt::format(fmt::runtime(_("Unsupported URL: '{url}'")), fmt::arg("url", url)),
         false /*use markup*/,
-        TR_GTK_MESSAGE_TYPE(ERROR),
-        TR_GTK_BUTTONS_TYPE(CLOSE),
+        Gtk::MessageType::ERROR,
+        Gtk::ButtonsType::CLOSE,
         true /*modal*/);
 
     gstr += fmt::format(fmt::runtime(_("Transmission doesn't know how to use '{url}'")), fmt::arg("url", url));
@@ -918,7 +863,6 @@ void gtr_paste_clipboard_url_into_entry(Gtk::Entry& entry)
         return false;
     };
 
-#if GTKMM_CHECK_VERSION(4, 0, 0)
     auto const request = [](Glib::RefPtr<Gdk::Clipboard> const& clipboard, auto&& callback)
     {
         clipboard->read_text_async([clipboard, callback](Glib::RefPtr<Gio::AsyncResult>& result)
@@ -934,16 +878,6 @@ void gtr_paste_clipboard_url_into_entry(Gtk::Entry& entry)
                 request(Gdk::Display::get_default()->get_clipboard(), process);
             }
         });
-#else
-    for (auto const& str : { Gtk::Clipboard::get(GDK_SELECTION_PRIMARY)->wait_for_text(),
-                             Gtk::Clipboard::get(GDK_SELECTION_CLIPBOARD)->wait_for_text() })
-    {
-        if (process(str))
-        {
-            break;
-        }
-    }
-#endif
 }
 
 /***

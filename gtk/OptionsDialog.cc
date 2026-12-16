@@ -7,7 +7,6 @@
 
 #include "FileList.h"
 #include "FreeSpaceLabel.h"
-#include "GtkCompat.h"
 #include "PathButton.h"
 #include "Prefs.h"
 #include "PrefsDialog.h"
@@ -101,7 +100,7 @@ void OptionsDialog::Impl::addResponseCB(int response)
 {
     if (tor_ != nullptr)
     {
-        if (response == TR_GTK_RESPONSE_TYPE(ACCEPT))
+        if (response == Gtk::ResponseType::ACCEPT)
         {
             tr_torrentSetPriority(tor_, static_cast<tr_priority_t>(gtr_combo_box_get_active_enum(*priority_combo_)));
 
@@ -262,7 +261,7 @@ OptionsDialog::Impl::Impl(
     , priority_combo_(gtr_get_widget<Gtk::ComboBox>(builder, "priority_combo"))
     , freespace_label_(gtr_get_widget_derived<FreeSpaceLabel>(builder, "free_space_label", core_, downloadDir_))
 {
-    dialog_.set_default_response(TR_GTK_RESPONSE_TYPE(ACCEPT));
+    dialog_.set_default_response(Gtk::ResponseType::ACCEPT);
     dialog.signal_response().connect(sigc::mem_fun(*this, &Impl::addResponseCB));
 
     gtr_priority_combo_init(*priority_combo_);
@@ -305,7 +304,7 @@ OptionsDialog::Impl::Impl(
         sourceChanged(source_chooser);
     }
 
-    dialog_.get_widget_for_response(TR_GTK_RESPONSE_TYPE(ACCEPT))->grab_focus();
+    dialog_.get_widget_for_response(Gtk::ResponseType::ACCEPT)->grab_focus();
 }
 
 /****
@@ -314,17 +313,17 @@ OptionsDialog::Impl::Impl(
 
 void TorrentFileChooserDialog::onOpenDialogResponse(int response, Glib::RefPtr<Session> const& core)
 {
-    if (response == TR_GTK_RESPONSE_TYPE(ACCEPT))
+    if (response == Gtk::ResponseType::ACCEPT)
     {
         bool const do_start = gtr_pref_flag_get(TR_KEY_start_added_torrents);
         bool const do_prompt = get_choice(std::string(ShowOptionsDialogChoice)) == "true";
         bool const do_notify = false;
 
-        auto const files = IF_GTKMM4(get_files2, get_files)();
+        auto const files = get_files2();
         g_assert(!files.empty());
 
         /* remember this folder the next time we use this dialog */
-        if (auto const folder = IF_GTKMM4(get_current_folder, get_current_folder_file)(); folder != nullptr)
+        if (auto const folder = get_current_folder(); folder != nullptr)
         {
             gtr_pref_string_set(TR_KEY_open_dialog_dir, folder->get_path());
         }
@@ -345,7 +344,7 @@ std::unique_ptr<TorrentFileChooserDialog> TorrentFileChooserDialog::create(
 }
 
 TorrentFileChooserDialog::TorrentFileChooserDialog(Gtk::Window& parent, Glib::RefPtr<Session> const& core)
-    : Gtk::FileChooserNative(_("Open a Torrent"), parent, TR_GTK_FILE_CHOOSER_ACTION(OPEN), _("_Open"), _("_Cancel"))
+    : Gtk::FileChooserNative(_("Open a Torrent"), parent, Gtk::FileChooser::Action::OPEN, _("_Open"), _("_Cancel"))
 {
     set_modal(true);
 
@@ -355,7 +354,7 @@ TorrentFileChooserDialog::TorrentFileChooserDialog(Gtk::Window& parent, Glib::Re
 
     if (auto const folder = gtr_pref_string_get(TR_KEY_open_dialog_dir); !folder.empty())
     {
-        IF_GTKMM4(set_current_folder, set_current_folder_file)(Gio::File::create_for_path(folder));
+        set_current_folder(Gio::File::create_for_path(folder));
     }
 
     add_choice(std::string(ShowOptionsDialogChoice), _("Show options dialog"));
@@ -368,11 +367,11 @@ TorrentFileChooserDialog::TorrentFileChooserDialog(Gtk::Window& parent, Glib::Re
 
 void TorrentUrlChooserDialog::onOpenURLResponse(int response, Gtk::Entry const& entry, Glib::RefPtr<Session> const& core)
 {
-    if (response == TR_GTK_RESPONSE_TYPE(CANCEL))
+    if (response == Gtk::ResponseType::CANCEL)
     {
         close();
     }
-    else if (response == TR_GTK_RESPONSE_TYPE(ACCEPT))
+    else if (response == Gtk::ResponseType::ACCEPT)
     {
         auto const url = gtr_str_strip(entry.get_text());
 
@@ -409,14 +408,10 @@ TorrentUrlChooserDialog::TorrentUrlChooserDialog(
     set_transient_for(parent);
 
     auto* const e = gtr_get_widget<Gtk::Entry>(builder, "url_entry");
-    auto* const accept = get_widget_for_response(TR_GTK_RESPONSE_TYPE(ACCEPT));
+    auto* const accept = get_widget_for_response(Gtk::ResponseType::ACCEPT);
     gtr_paste_clipboard_url_into_entry(*e);
 
-#if GTKMM_CHECK_VERSION(4, 0, 0)
     set_default_widget(*accept);
-#else
-    set_default(*accept);
-#endif
 
     signal_response().connect([this, e, core](int response) { onOpenURLResponse(response, *e, core); });
 }

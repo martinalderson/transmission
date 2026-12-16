@@ -3,7 +3,6 @@
 // License text can be found in the licenses/ folder.
 
 #include "Application.h"
-#include "GtkCompat.h"
 #include "Notify.h"
 #include "Prefs.h"
 #include "Utils.h"
@@ -109,9 +108,6 @@ int main(int argc, char** argv)
 
     Glib::OptionContext option_context(_("[torrent files or urls]"));
     option_context.set_main_group(main_group);
-#if !GTKMM_CHECK_VERSION(4, 0, 0)
-    Gtk::Main::add_gtk_option_group(option_context);
-#endif
     option_context.set_translation_domain(GETTEXT_PACKAGE);
 
     try
@@ -120,7 +116,7 @@ int main(int argc, char** argv)
     }
     catch (Glib::OptionError const& e)
     {
-        fmt::print(stderr, "{}\n", TR_GLIB_EXCEPTION_WHAT(e));
+        fmt::print(stderr, "{}\n", e.what());
         fmt::print(
             stderr,
             fmt::runtime(_("Run '{program} --help' to see a full list of available command line options.\n")),

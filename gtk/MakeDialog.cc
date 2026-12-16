@@ -5,7 +5,6 @@
 
 #include "MakeDialog.h"
 
-#include "GtkCompat.h"
 #include "PathButton.h"
 #include "PrefsDialog.h"
 #include "Session.h"
@@ -27,19 +26,13 @@
 #include <glibmm/vectorutils.h>
 #include <gtkmm/adjustment.h>
 #include <gtkmm/checkbutton.h>
+#include <gtkmm/droptarget.h>
 #include <gtkmm/entry.h>
 #include <gtkmm/label.h>
 #include <gtkmm/progressbar.h>
 #include <gtkmm/scale.h>
 #include <gtkmm/textbuffer.h>
 #include <gtkmm/textview.h>
-
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-#include <gtkmm/droptarget.h>
-#else
-#include <gdkmm/dragcontext.h>
-#include <gtkmm/selectiondata.h>
-#endif
 
 #include <fmt/format.h>
 
@@ -53,10 +46,8 @@
 using namespace std::literals;
 using namespace tr::Values;
 
-#if GTKMM_CHECK_VERSION(4, 0, 0)
 using FileListValue = Glib::Value<GSList*>;
 using FileListHandler = Glib::SListHandler<Glib::RefPtr<Gio::File>>;
-#endif
 
 namespace
 {
@@ -123,17 +114,7 @@ private:
     void onChooserChosen(PathButton* chooser);
     void onResponse(int response);
 
-#if GTKMM_CHECK_VERSION(4, 0, 0)
     bool on_drag_data_received(Glib::ValueBase const& value, double x, double y);
-#else
-    void on_drag_data_received(
-        Glib::RefPtr<Gdk::DragContext> const& drag_context,
-        int x,
-        int y,
-        Gtk::SelectionData const& selection_data,
-        guint info,
-        guint time_);
-#endif
 
     bool set_dropped_source_path(std::string const& filename);
 
@@ -236,9 +217,9 @@ bool MakeProgressDialog::onProgressDialogRefresh()
     progress_bar_->set_text(str);
 
     /* buttons */
-    set_response_sensitive(TR_GTK_RESPONSE_TYPE(CANCEL), !is_done);
-    set_response_sensitive(TR_GTK_RESPONSE_TYPE(CLOSE), is_done);
-    set_response_sensitive(TR_GTK_RESPONSE_TYPE(ACCEPT), is_done && success);
+    set_response_sensitive(Gtk::ResponseType::CANCEL, !is_done);
+    set_response_sensitive(Gtk::ResponseType::CLOSE, is_done);
+    set_response_sensitive(Gtk::ResponseType::ACCEPT, is_done && success);
 
     success_ = success;
     return true;
@@ -261,17 +242,17 @@ void MakeProgressDialog::onProgressDialogResponse(int response)
 {
     switch (response)
     {
-    case TR_GTK_RESPONSE_TYPE(CANCEL):
-    case TR_GTK_RESPONSE_TYPE(DELETE_EVENT):
+    case Gtk::ResponseType::CANCEL:
+    case Gtk::ResponseType::DELETE_EVENT:
         builder_.cancel_checksums();
         close();
         break;
 
-    case TR_GTK_RESPONSE_TYPE(ACCEPT):
+    case Gtk::ResponseType::ACCEPT:
         addTorrent();
         [[fallthrough]];
 
-    case TR_GTK_RESPONSE_TYPE(CLOSE):
+    case Gtk::ResponseType::CLOSE:
         close();
         break;
 
@@ -321,13 +302,13 @@ std::unique_ptr<MakeProgressDialog> MakeProgressDialog::create(
 
 void MakeDialog::Impl::onResponse(int response)
 {
-    if (response == TR_GTK_RESPONSE_TYPE(CLOSE) || response == TR_GTK_RESPONSE_TYPE(DELETE_EVENT))
+    if (response == Gtk::ResponseType::CLOSE || response == Gtk::ResponseType::DELETE_EVENT)
     {
         dialog_.close();
         return;
     }
 
-    if (response != TR_GTK_RESPONSE_TYPE(ACCEPT) || !builder_.has_value())
+    if (response != Gtk::ResponseType::ACCEPT || !builder_.has_value())
     {
         return;
     }
@@ -444,7 +425,7 @@ void MakeDialog::Impl::onSourceToggled(Gtk::CheckButton* tb, PathButton* chooser
 
 bool MakeDialog::Impl::set_dropped_source_path(std::string const& filename)
 {
-    if (Glib::file_test(filename, TR_GLIB_FILE_TEST(IS_DIR)))
+    if (Glib::file_test(filename, Glib::FileTest::IS_DIR))
     {
         /* a directory was dragged onto the dialog... */
         folder_radio_->set_active(true);
@@ -452,7 +433,7 @@ bool MakeDialog::Impl::set_dropped_source_path(std::string const& filename)
         return true;
     }
 
-    if (Glib::file_test(filename, TR_GLIB_FILE_TEST(IS_REGULAR)))
+    if (Glib::file_test(filename, Glib::FileTest::IS_REGULAR))
     {
         /* a file was dragged on to the dialog... */
         file_radio_->set_active(true);
@@ -462,8 +443,6 @@ bool MakeDialog::Impl::set_dropped_source_path(std::string const& filename)
 
     return false;
 }
-
-#if GTKMM_CHECK_VERSION(4, 0, 0)
 
 bool MakeDialog::Impl::on_drag_data_received(Glib::ValueBase const& value, double /*x*/, double /*y*/)
 {
@@ -480,28 +459,6 @@ bool MakeDialog::Impl::on_drag_data_received(Glib::ValueBase const& value, doubl
 
     return false;
 }
-
-#else
-
-void MakeDialog::Impl::on_drag_data_received(
-    Glib::RefPtr<Gdk::DragContext> const& drag_context,
-    int /*x*/,
-    int /*y*/,
-    Gtk::SelectionData const& selection_data,
-    guint /*info*/,
-    guint time_)
-{
-    bool success = false;
-
-    if (auto const uris = selection_data.get_uris(); !uris.empty())
-    {
-        success = set_dropped_source_path(Glib::filename_from_uri(uris.front()));
-    }
-
-    drag_context->drag_finish(success, false, time_);
-}
-
-#endif
 
 MakeDialog::MakeDialog(
     BaseObjectType* cast_item,
@@ -541,7 +498,7 @@ MakeDialog::Impl::Impl(MakeDialog& dialog, Glib::RefPtr<Gtk::Builder> const& bui
 {
     dialog_.signal_response().connect(sigc::mem_fun(*this, &Impl::onResponse));
 
-    destination_chooser_->set_filename(Glib::get_user_special_dir(TR_GLIB_USER_DIRECTORY(DESKTOP)));
+    destination_chooser_->set_filename(Glib::get_user_special_dir(Glib::UserDirectory::DESKTOP));
 
     folder_radio_->signal_toggled().connect([this]() { onSourceToggled(folder_radio_, folder_chooser_); });
     folder_chooser_->signal_selection_changed().connect([this]() { onChooserChosen(folder_chooser_); });
@@ -554,15 +511,9 @@ MakeDialog::Impl::Impl(MakeDialog& dialog, Glib::RefPtr<Gtk::Builder> const& bui
     piece_size_scale_->set_visible(false);
     piece_size_scale_->signal_value_changed().connect([this]() { onPieceSizeUpdated(); });
 
-#if GTKMM_CHECK_VERSION(4, 0, 0)
     auto drop_controller = Gtk::DropTarget::create(GDK_TYPE_FILE_LIST, Gdk::DragAction::COPY);
     drop_controller->signal_drop().connect(sigc::mem_fun(*this, &Impl::on_drag_data_received), false);
     dialog_.add_controller(drop_controller);
-#else
-    dialog_.drag_dest_set(Gtk::DEST_DEFAULT_ALL, Gdk::ACTION_COPY);
-    dialog_.drag_dest_add_uri_targets();
-    dialog_.signal_drag_data_received().connect(sigc::mem_fun(*this, &Impl::on_drag_data_received));
-#endif
 }
 
 void MakeDialog::Impl::onPieceSizeUpdated()

@@ -312,15 +312,6 @@ jobs:
 
           # Generate elements in the include array
           jobs=()
-          if [ '${{ needs.what-to-make.outputs.make-gtk }}' = 'true' ]; then
-            jobs+=("$(
-              jq -nc '$ARGS.named' \
-                --arg target transmission-gtk \
-                --arg enable-gtk gtk3 \
-                --argjson enable-qt false \
-                --argjson enable-tests false
-            )")
-          fi
           if [ '${{ needs.what-to-make.outputs.make-qt }}' = 'true' ]; then
             jobs+=("$(
               jq -nc '$ARGS.named' \
@@ -877,7 +868,7 @@ jobs:
           # testing on an EOL release, while not needing periodic updates to the workflow.
           # Ref: https://wiki.debian.org/DebianReleases
           - version: oldstable
-            gtk: gtk3
+            gtk: 'false'
             qt: qt5
           - version: stable
             gtk: gtk4
@@ -927,7 +918,7 @@ jobs:
             -DCMAKE_INSTALL_PREFIX=pfx \
             -DENABLE_CLI=${{ (needs.what-to-make.outputs.make-cli == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_DAEMON=${{ (needs.what-to-make.outputs.make-daemon == 'true') && 'ON' || 'OFF' }} \
-            -DENABLE_GTK=${{ (needs.what-to-make.outputs.make-gtk == 'true') && 'ON' || 'OFF' }} \
+            -DENABLE_GTK=${{ (needs.what-to-make.outputs.make-gtk == 'true' && matrix.gtk != 'false') && 'ON' || 'OFF' }} \
             -DENABLE_MAC=OFF \
             -DENABLE_QT=${{ (needs.what-to-make.outputs.make-qt == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }} \
@@ -1183,7 +1174,7 @@ jobs:
         uses: ./.github/actions/install-deps
         with:
           compiler: clang
-          enable-gtk: ${{ needs.what-to-make.outputs.make-gtk == 'true' && 'gtk3' || 'false' }}
+          enable-gtk: false # gtkmm >= 4.11 isn't packaged in Ubuntu 24.04
           enable-qt: ${{ needs.what-to-make.outputs.make-qt == 'true' && 'qt6' || 'false' }}
           use-sudo: true
       - name: Configure
@@ -1199,7 +1190,7 @@ jobs:
             -DCMAKE_INSTALL_PREFIX=pfx \
             -DENABLE_CLI=${{ (needs.what-to-make.outputs.make-cli == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_DAEMON=${{ (needs.what-to-make.outputs.make-daemon == 'true') && 'ON' || 'OFF' }} \
-            -DENABLE_GTK=${{ (needs.what-to-make.outputs.make-gtk == 'true') && 'ON' || 'OFF' }} \
+            -DENABLE_GTK=OFF \
             -DENABLE_MAC=OFF \
             -DENABLE_QT=${{ (needs.what-to-make.outputs.make-qt == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_TESTS=OFF \
@@ -1242,7 +1233,7 @@ jobs:
         uses: ./.github/actions/install-deps
         with:
           compiler: clang # Workaround https://gcc.gnu.org/bugzilla/show_bug.cgi?id=109717
-          enable-gtk: ${{ needs.what-to-make.outputs.make-gtk == 'true' && 'gtk3' || 'false' }}
+          enable-gtk: false # gtkmm >= 4.11 isn't packaged in Ubuntu 24.04
           enable-qt: ${{ needs.what-to-make.outputs.make-qt == 'true' && 'qt6' || 'false' }}
           use-sudo: true
       - name: Get NPM
@@ -1268,7 +1259,7 @@ jobs:
             -DCMAKE_INSTALL_PREFIX=pfx \
              -DENABLE_CLI=${{ (needs.what-to-make.outputs.make-cli == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_DAEMON=${{ (needs.what-to-make.outputs.make-daemon == 'true') && 'ON' || 'OFF' }} \
-            -DENABLE_GTK=${{ (needs.what-to-make.outputs.make-gtk == 'true') && 'ON' || 'OFF' }} \
+            -DENABLE_GTK=OFF \
             -DENABLE_MAC=OFF \
             -DENABLE_QT=${{ (needs.what-to-make.outputs.make-qt == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }} \

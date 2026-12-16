@@ -26,6 +26,7 @@
 #include <gtkmm/cellrenderertext.h>
 #include <gtkmm/combobox.h>
 #include <gtkmm/entry.h>
+#include <gtkmm/filterlistmodel.h>
 #include <gtkmm/label.h>
 #include <gtkmm/liststore.h>
 #include <gtkmm/treemodel.h>
@@ -33,10 +34,6 @@
 #include <gtkmm/treemodelfilter.h>
 #include <gtkmm/treerowreference.h>
 #include <gtkmm/treestore.h>
-
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-#include <gtkmm/filterlistmodel.h>
-#endif
 
 #include <fmt/format.h>
 
@@ -60,7 +57,7 @@ constexpr auto TrackerSeparator = static_cast<TrackerType>(-1);
 
 class FilterBar::Impl
 {
-    using FilterModel = IF_GTKMM4(Gtk::FilterListModel, Gtk::TreeModelFilter);
+    using FilterModel = Gtk::FilterListModel;
 
 public:
     Impl(FilterBar& widget, Glib::RefPtr<Session> const& core);
@@ -364,8 +361,8 @@ Gtk::CellRendererText* FilterBar::Impl::number_renderer_new()
 {
     auto* r = Gtk::make_managed<Gtk::CellRendererText>();
 
-    r->property_alignment() = TR_PANGO_ALIGNMENT(RIGHT);
-    r->property_weight() = TR_PANGO_WEIGHT(ULTRALIGHT);
+    r->property_alignment() = Pango::Alignment::RIGHT;
+    r->property_weight() = Pango::Weight::ULTRALIGHT;
     r->property_xalign() = 1.0;
     r->property_xpad() = GUI_PAD;
 
@@ -460,7 +457,7 @@ bool FilterBar::Impl::show_mode_filter_model_update()
             }
         }
 
-        status_model_update_count(TR_GTK_TREE_MODEL_CHILD_ITER(row), hits);
+        status_model_update_count(row.get_iter(), hits);
     }
 
     return false;
@@ -733,11 +730,7 @@ FilterBar::Impl::Impl(FilterBar& widget, Glib::RefPtr<Session> const& core)
     tracker_->signal_changed().connect(sigc::mem_fun(*this, &Impl::update_filter_tracker));
     show_mode_->signal_changed().connect(sigc::mem_fun(*this, &Impl::update_filter_show_mode));
 
-#if GTKMM_CHECK_VERSION(4, 0, 0)
     entry_->signal_icon_release().connect([this](auto /*icon_position*/) { entry_->set_text({}); });
-#else
-    entry_->signal_icon_release().connect([this](auto /*icon_position*/, auto const* /*event*/) { entry_->set_text({}); });
-#endif
     entry_->signal_changed().connect(sigc::mem_fun(*this, &Impl::update_filter_text));
 }
 

@@ -8,7 +8,6 @@
 #include "DetailsDialog.h"
 #include "Dialogs.h"
 #include "FilterBar.h"
-#include "GtkCompat.h"
 #include "HigWorkarea.h" // GUI_PAD, GUI_PAD_BIG
 #include "MainWindow.h"
 #include "MakeDialog.h"
@@ -20,7 +19,6 @@
 #include "RelocateDialog.h"
 #include "Session.h"
 #include "StatsDialog.h"
-#include "SystemTrayIcon.h"
 #include "Torrent.h"
 #include "Utils.h"
 
@@ -45,26 +43,19 @@
 #include <gtkmm/builder.h>
 #include <gtkmm/button.h>
 #include <gtkmm/cssprovider.h>
+#include <gtkmm/droptarget.h>
+#include <gtkmm/eventcontrollerfocus.h>
 #include <gtkmm/grid.h>
 #include <gtkmm/icontheme.h>
 #include <gtkmm/image.h>
 #include <gtkmm/label.h>
 #include <gtkmm/messagedialog.h>
+#include <gtkmm/shortcutcontroller.h>
 #include <gtkmm/stylecontext.h>
 #include <gtkmm/window.h>
 
-#include <small/set.hpp>
-
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-#include <gtkmm/droptarget.h>
-#include <gtkmm/eventcontrollerfocus.h>
-#include <gtkmm/shortcutcontroller.h>
-#else
-#include <gdkmm/dragcontext.h>
-#include <gtkmm/selectiondata.h>
-#endif
-
 #include <fmt/format.h>
+#include <small/set.hpp>
 
 #include <algorithm>
 #include <csignal>
@@ -88,12 +79,10 @@
 
 using namespace std::literals;
 
-#if GTKMM_CHECK_VERSION(4, 0, 0)
 using FileListValue = Glib::Value<GSList*>;
 using FileListHandler = Glib::SListHandler<Glib::RefPtr<Gio::File>>;
 
 using StringValue = Glib::Value<Glib::ustring>;
-#endif
 
 #define SHOW_LICENSE
 
@@ -154,17 +143,7 @@ private:
     void on_main_window_size_allocated();
     void on_main_window_focus_in();
 
-#if GTKMM_CHECK_VERSION(4, 0, 0)
     bool on_drag_data_received(Glib::ValueBase const& value, double x, double y);
-#else
-    void on_drag_data_received(
-        Glib::RefPtr<Gdk::DragContext> const& drag_context,
-        gint x,
-        gint y,
-        Gtk::SelectionData const& selection_data,
-        guint info,
-        guint time_);
-#endif
 
     bool on_rpc_changed_idle(tr_rpc_callback_type type, std::optional<tr_torrent_id_t> tor_id);
 
@@ -218,7 +197,6 @@ private:
     sigc::connection timer_;
     sigc::connection update_model_soon_tag_;
     sigc::connection refresh_actions_tag_;
-    std::unique_ptr<SystemTrayIcon> icon_;
     std::unique_ptr<MainWindow> wind_;
     Glib::RefPtr<Session> core_;
     std::unique_ptr<MessageLogWindow> msgwin_;
@@ -387,7 +365,7 @@ void register_magnet_link_handler()
         auto const app = Gio::AppInfo::create_from_commandline(
             "transmission-gtk",
             "transmission-gtk",
-            TR_GIO_APP_INFO_CREATE_FLAGS(SUPPORTS_URIS));
+            Gio::AppInfo::CreateFlags::SUPPORTS_URIS);
         app->set_as_default_for_type(content_type);
     }
     catch (Gio::Error const& e)
@@ -413,32 +391,15 @@ void ensure_magnet_handler_exists()
 
 void Application::Impl::on_main_window_size_allocated()
 {
-#if GTKMM_CHECK_VERSION(4, 0, 0)
     bool const is_maximized = wind_->is_maximized();
-#else
-    auto const gdk_window = wind_->get_window();
-    bool const is_maximized = gdk_window != nullptr && (gdk_window->get_state() & Gdk::WINDOW_STATE_MAXIMIZED) != 0;
-#endif
 
     gtr_pref_flag_set(TR_KEY_main_window_is_maximized, is_maximized);
 
     if (!is_maximized)
     {
-#if !GTKMM_CHECK_VERSION(4, 0, 0)
-        int x = 0;
-        int y = 0;
-        wind_->get_position(x, y);
-        gtr_pref_int_set(TR_KEY_main_window_x, x);
-        gtr_pref_int_set(TR_KEY_main_window_y, y);
-#endif
-
         int w = 0;
         int h = 0;
-#if GTKMM_CHECK_VERSION(4, 0, 0)
         wind_->get_default_size(w, h);
-#else
-        wind_->get_size(w, h);
-#endif
         gtr_pref_int_set(TR_KEY_main_window_width, w);
         gtr_pref_int_set(TR_KEY_main_window_height, h);
     }
@@ -570,15 +531,14 @@ void Application::on_startup()
 
 void Application::Impl::on_startup()
 {
-    IF_GTKMM4(Gtk::IconTheme::get_for_display(Gdk::Display::get_default()), Gtk::IconTheme::get_default())
-        ->add_resource_path(gtr_get_full_resource_path("icons"s));
+    Gtk::IconTheme::get_for_display(Gdk::Display::get_default())->add_resource_path(gtr_get_full_resource_path("icons"s));
     Gtk::Window::set_default_icon_name(std::string(AppIconName));
 
     /* Add style provider to the window. */
     auto css_provider = Gtk::CssProvider::create();
     css_provider->load_from_resource(gtr_get_full_resource_path("transmission-ui.css"));
-    Gtk::StyleContext::IF_GTKMM4(add_provider_for_display, add_provider_for_screen)(
-        IF_GTKMM4(Gdk::Display::get_default(), Gdk::Screen::get_default()),
+    Gtk::StyleContext::add_provider_for_display(
+        Gdk::Display::get_default(),
         css_provider,
         GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
 
@@ -620,19 +580,13 @@ void Application::Impl::on_startup()
     /* create main window now to be a parent to any error dialogs */
     wind_ = MainWindow::create(app_, actions, core_);
     wind_->set_show_menubar(true);
-#if GTKMM_CHECK_VERSION(4, 0, 0)
     wind_->property_maximized().signal_changed().connect(sigc::mem_fun(*this, &Impl::on_main_window_size_allocated));
     wind_->property_default_width().signal_changed().connect(sigc::mem_fun(*this, &Impl::on_main_window_size_allocated));
     wind_->property_default_height().signal_changed().connect(sigc::mem_fun(*this, &Impl::on_main_window_size_allocated));
-#else
-    wind_->signal_size_allocate().connect(sigc::hide<0>(sigc::mem_fun(*this, &Impl::on_main_window_size_allocated)));
-#endif
 
-#if GTKMM_CHECK_VERSION(4, 0, 0)
     auto const shortcut_controller = Gtk::ShortcutController::create(gtr_shortcuts_get_from_menu(main_menu));
     shortcut_controller->set_scope(Gtk::ShortcutScope::GLOBAL);
     wind_->add_controller(shortcut_controller);
-#endif
 
     app_.hold();
     app_setup();
@@ -712,7 +666,7 @@ std::string get_application_id(std::string const& config_dir)
 } // namespace
 
 Application::Application(std::string const& config_dir, bool start_paused, bool start_iconified)
-    : Gtk::Application(get_application_id(config_dir), TR_GIO_APPLICATION_FLAGS(HANDLES_OPEN))
+    : Gtk::Application(get_application_id(config_dir), Gio::Application::Flags::HANDLES_OPEN)
     , impl_(std::make_unique<Impl>(*this, config_dir, start_paused, start_iconified))
 {
 }
@@ -734,11 +688,6 @@ void Application::Impl::on_core_busy(bool busy)
 
 void Application::Impl::app_setup()
 {
-    if (start_iconified_)
-    {
-        gtr_pref_flag_set(TR_KEY_show_notification_area_icon, true);
-    }
-
     gtr_actions_set_core(core_);
 
     /* set up core handlers */
@@ -754,9 +703,6 @@ void Application::Impl::app_setup()
     /* set up main window */
     main_window_setup();
 
-    /* set up the icon */
-    on_prefs_changed(TR_KEY_show_notification_area_icon);
-
     /* start model update timer */
     timer_ = Glib::signal_timeout().connect_seconds(
         sigc::mem_fun(*this, &Impl::update_model_loop),
@@ -771,19 +717,14 @@ void Application::Impl::app_setup()
     }
     else
     {
-        gtr_window_set_skip_taskbar_hint(*wind_, icon_ != nullptr);
+        gtr_window_set_skip_taskbar_hint(*wind_, false);
         gtr_action_set_toggled("toggle-main-window", false);
     }
 }
 
 void Application::Impl::placeWindowFromPrefs()
 {
-#if GTKMM_CHECK_VERSION(4, 0, 0)
     wind_->set_default_size(gtr_pref_int_get<int>(TR_KEY_main_window_width), gtr_pref_int_get<int>(TR_KEY_main_window_height));
-#else
-    wind_->resize(gtr_pref_int_get<int>(TR_KEY_main_window_width), gtr_pref_int_get<int>(TR_KEY_main_window_height));
-    wind_->move(gtr_pref_int_get<int>(TR_KEY_main_window_x), gtr_pref_int_get<int>(TR_KEY_main_window_y));
-#endif
 }
 
 void Application::Impl::presentMainWindow()
@@ -830,15 +771,7 @@ void Application::Impl::toggleMainWindow()
 
 bool Application::Impl::winclose()
 {
-    if (icon_ != nullptr)
-    {
-        gtr_action_activate("toggle-main-window");
-    }
-    else
-    {
-        on_app_exit();
-    }
-
+    on_app_exit();
     return true; /* don't propagate event further */
 }
 
@@ -851,8 +784,6 @@ void Application::Impl::rowChangedCB(std::unordered_set<tr_torrent_id_t> const& 
         refresh_actions_soon();
     }
 }
-
-#if GTKMM_CHECK_VERSION(4, 0, 0)
 
 bool Application::Impl::on_drag_data_received(Glib::ValueBase const& value, double /*x*/, double /*y*/)
 {
@@ -877,39 +808,6 @@ bool Application::Impl::on_drag_data_received(Glib::ValueBase const& value, doub
     return false;
 }
 
-#else
-
-void Application::Impl::on_drag_data_received(
-    Glib::RefPtr<Gdk::DragContext> const& drag_context,
-    gint /*x*/,
-    gint /*y*/,
-    Gtk::SelectionData const& selection_data,
-    guint /*info*/,
-    guint time_)
-{
-    if (auto const uris = selection_data.get_uris(); !uris.empty())
-    {
-        auto files = std::vector<Glib::RefPtr<Gio::File>>();
-        files.reserve(uris.size());
-        std::ranges::transform(uris, std::back_inserter(files), &Gio::File::create_for_uri);
-
-        open_files(files);
-    }
-    else
-    {
-        auto const text = gtr_str_strip(selection_data.get_text());
-
-        if (!text.empty())
-        {
-            core_->add_from_url(text);
-        }
-    }
-
-    drag_context->drag_finish(true, false, time_);
-}
-
-#endif
-
 void Application::Impl::main_window_setup()
 {
     wind_->signal_selection_changed().connect(sigc::mem_fun(*this, &Impl::refresh_actions_soon));
@@ -919,17 +817,10 @@ void Application::Impl::main_window_setup()
     refresh_actions();
 
     /* register to handle URIs that get dragged onto our main window */
-#if GTKMM_CHECK_VERSION(4, 0, 0)
     auto drop_controller = Gtk::DropTarget::create(G_TYPE_INVALID, Gdk::DragAction::COPY);
     drop_controller->set_gtypes({ StringValue::value_type(), GDK_TYPE_FILE_LIST });
     drop_controller->signal_drop().connect(sigc::mem_fun(*this, &Impl::on_drag_data_received), false);
     wind_->add_controller(drop_controller);
-#else
-    wind_->drag_dest_set(Gtk::DEST_DEFAULT_ALL, Gdk::ACTION_COPY);
-    wind_->drag_dest_add_uri_targets();
-    wind_->drag_dest_add_text_targets(); /* links dragged from browsers are text */
-    wind_->signal_drag_data_received().connect(sigc::mem_fun(*this, &Impl::on_drag_data_received));
-#endif
 }
 
 bool Application::Impl::on_session_closed()
@@ -940,8 +831,6 @@ bool Application::Impl::on_session_closed()
     wind_.reset();
 
     core_.reset();
-
-    icon_.reset();
 
     error_list_.clear();
     duplicates_list_.clear();
@@ -963,48 +852,37 @@ void Application::Impl::on_app_exit()
     update_model_soon_tag_.disconnect();
     timer_.disconnect();
 
-#if !GTKMM_CHECK_VERSION(4, 0, 0)
-    wind_->remove();
-#endif
-
     wind_->set_show_menubar(false);
 
     auto* p = Gtk::make_managed<Gtk::Grid>();
     p->set_column_spacing(GUI_PAD_BIG);
-    p->set_halign(TR_GTK_ALIGN(CENTER));
-    p->set_valign(TR_GTK_ALIGN(CENTER));
-#if GTKMM_CHECK_VERSION(4, 0, 0)
+    p->set_halign(Gtk::Align::CENTER);
+    p->set_valign(Gtk::Align::CENTER);
     wind_->set_child(*p);
-#else
-    wind_->add(*p);
-#endif
 
     auto* icon = Gtk::make_managed<Gtk::Image>();
     icon->property_icon_name() = "network-workgroup";
-    icon->property_icon_size() = IF_GTKMM4(Gtk::IconSize::LARGE, Gtk::ICON_SIZE_DIALOG);
+    icon->property_icon_size() = Gtk::IconSize::LARGE;
     p->attach(*icon, 0, 0, 1, 2);
 
     auto* top_label = Gtk::make_managed<Gtk::Label>();
     top_label->set_markup(fmt::format("<b>{:s}</b>", _("Closing Connections…")));
-    top_label->set_halign(TR_GTK_ALIGN(START));
-    top_label->set_valign(TR_GTK_ALIGN(CENTER));
+    top_label->set_halign(Gtk::Align::START);
+    top_label->set_valign(Gtk::Align::CENTER);
     p->attach(*top_label, 1, 0, 1, 1);
 
     auto* bottom_label = Gtk::make_managed<Gtk::Label>(_("Sending upload/download totals to tracker…"));
-    bottom_label->set_halign(TR_GTK_ALIGN(START));
-    bottom_label->set_valign(TR_GTK_ALIGN(CENTER));
+    bottom_label->set_halign(Gtk::Align::START);
+    bottom_label->set_valign(Gtk::Align::CENTER);
     p->attach(*bottom_label, 1, 1, 1, 1);
 
     auto* button = Gtk::make_managed<Gtk::Button>(_("_Quit Now"), true);
     button->set_margin_top(GUI_PAD);
-    button->set_halign(TR_GTK_ALIGN(START));
-    button->set_valign(TR_GTK_ALIGN(END));
+    button->set_halign(Gtk::Align::START);
+    button->set_valign(Gtk::Align::END);
     button->signal_clicked().connect([]() { ::exit(0); });
     p->attach(*button, 1, 2, 1, 1);
 
-#if !GTKMM_CHECK_VERSION(4, 0, 0)
-    p->show_all();
-#endif
     button->grab_focus();
 
     /* clear the UI */
@@ -1042,8 +920,8 @@ void Application::Impl::show_torrent_errors(Glib::ustring const& primary, std::v
         *wind_,
         primary,
         false,
-        TR_GTK_MESSAGE_TYPE(ERROR),
-        TR_GTK_BUTTONS_TYPE(CLOSE),
+        Gtk::MessageType::ERROR,
+        Gtk::ButtonsType::CLOSE,
         true);
     w->set_secondary_text(s.str());
     w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
@@ -1106,13 +984,9 @@ void Application::Impl::on_add_torrent(tr_ctor* ctor)
 
     gtr_window_on_close(*w, [w]() mutable { w.reset(); });
 
-#if GTKMM_CHECK_VERSION(4, 0, 0)
     auto focus_controller = Gtk::EventControllerFocus::create();
     focus_controller->signal_enter().connect(sigc::mem_fun(*this, &Impl::on_main_window_focus_in));
     w->add_controller(focus_controller);
-#else
-    w->signal_focus_in_event().connect_notify(sigc::hide<0>(sigc::mem_fun(*this, &Impl::on_main_window_focus_in)));
-#endif
 
     if (wind_ != nullptr)
     {
@@ -1156,17 +1030,6 @@ void Application::Impl::on_prefs_changed(tr_quark const key)
 
     case TR_KEY_blocklist_url:
         tr_blocklistSetURL(tr, gtr_pref_string_get(key));
-        break;
-
-    case TR_KEY_show_notification_area_icon:
-        if (bool const show = gtr_pref_get<bool>(key); show && icon_ == nullptr)
-        {
-            icon_ = SystemTrayIcon::create(*wind_, core_);
-        }
-        else if (!show && icon_ != nullptr)
-        {
-            icon_.reset();
-        }
         break;
 
     case TR_KEY_speed_limit_down_enabled:
@@ -1352,12 +1215,6 @@ bool Application::Impl::update_model_once()
     /* update the actions */
     refresh_actions();
 
-    /* update the status tray icon */
-    if (icon_ != nullptr)
-    {
-        icon_->refresh();
-    }
-
     update_model_soon_tag_.disconnect();
     return false;
 }
@@ -1409,9 +1266,6 @@ void Application::Impl::show_about_dialog()
     d->set_transient_for(*wind_);
     d->set_modal(true);
     gtr_window_on_close(*d, [d]() mutable { d.reset(); });
-#if !GTKMM_CHECK_VERSION(4, 0, 0)
-    d->signal_response().connect_notify([&dref = *d](int /*response*/) { dref.close(); });
-#endif
     d->show();
 }
 
@@ -1453,11 +1307,10 @@ void Application::Impl::copy_magnet_link_to_clipboard(Glib::RefPtr<Torrent> cons
     auto const display = wind_->get_display();
 
     /* this is The Right Thing for copy/paste... */
-    IF_GTKMM4(display->get_clipboard(), Gtk::Clipboard::get_for_display(display, GDK_SELECTION_CLIPBOARD))->set_text(magnet);
+    display->get_clipboard()->set_text(magnet);
 
     /* ...but people using plain ol' X need this instead */
-    IF_GTKMM4(display->get_primary_clipboard(), Gtk::Clipboard::get_for_display(display, GDK_SELECTION_PRIMARY))
-        ->set_text(magnet);
+    display->get_primary_clipboard()->set_text(magnet);
 }
 
 void gtr_actions_handler(Glib::ustring const& action_name, gpointer user_data)
