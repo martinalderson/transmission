@@ -476,7 +476,10 @@ void MainWindow::Impl::init_menus(Glib::RefPtr<Gtk::Builder> const& builder)
     gtr_get_widget<Gtk::MenuButton>(builder, "primary_menu_button")
         ->set_menu_model(gtr_action_get_object<Gio::MenuModel>("primary-menu"));
 
-    auto const torrent_menu = gtr_action_get_object<Gio::MenuModel>("torrent-menu");
+    // The context menu acts on the clicked torrents; these buttons also offer changing the selection.
+    auto const torrent_menu = Gio::Menu::create();
+    torrent_menu->append_section(gtr_action_get_object<Gio::MenuModel>("torrent-menu"));
+    torrent_menu->append_section(gtr_action_get_object<Gio::MenuModel>("selection-menu"));
     gtr_get_widget<Gtk::MenuButton>(builder, "header_torrent_menu_button")->set_menu_model(torrent_menu);
     gtr_get_widget<Gtk::MenuButton>(builder, "selection_torrent_menu_button")->set_menu_model(torrent_menu);
 

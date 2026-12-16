@@ -239,6 +239,9 @@
         <attribute name="accel">&lt;shift&gt;Delete</attribute>
       </item>
     </section>
+  </menu>
+
+  <menu id="selection-menu">
     <section>
       <item>
         <attribute name="action">win.select-all</attribute>

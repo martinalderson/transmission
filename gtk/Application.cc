@@ -580,7 +580,7 @@ void Application::Impl::on_startup()
     wind_->property_default_width().signal_changed().connect(sigc::mem_fun(*this, &Impl::on_main_window_size_allocated));
     wind_->property_default_height().signal_changed().connect(sigc::mem_fun(*this, &Impl::on_main_window_size_allocated));
 
-    for (auto const* const menu_name : { "primary-menu", "add-menu", "torrent-menu" })
+    for (auto const* const menu_name : { "primary-menu", "add-menu", "torrent-menu", "selection-menu" })
     {
         auto const shortcut_controller = Gtk::ShortcutController::create(
             gtr_shortcuts_get_from_menu(gtr_action_get_object<Gio::MenuModel>(menu_name)));
