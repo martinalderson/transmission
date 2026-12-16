@@ -6,12 +6,15 @@
 #include "DetailsDialog.h"
 
 #include "Actions.h"
+#include "AdwDialogOwner.h"
+#include "Dialogs.h"
 #include "FileList.h"
 #include "HigWorkarea.h" // GUI_PAD, GUI_PAD_BIG, GUI_PAD_SMALL
 #include "Prefs.h"
 #include "PrefsDialog.h"
 #include "Session.h"
 #include "Utils.h"
+#include <adwaita.h>
 
 #include <libtransmission/file-utils.h>
 #include <libtransmission/string-utils.h>
@@ -23,6 +26,7 @@
 #include <glibmm/i18n.h>
 #include <glibmm/main.h>
 #include <glibmm/markup.h>
+#include <glibmm/propertyproxy.h>
 #include <glibmm/quark.h>
 #include <glibmm/ustring.h>
 #include <gtkmm/adjustment.h>
@@ -31,14 +35,12 @@
 #include <gtkmm/cellrendererprogress.h>
 #include <gtkmm/cellrenderertext.h>
 #include <gtkmm/checkbutton.h>
-#include <gtkmm/combobox.h>
 #include <gtkmm/entry.h>
 #include <gtkmm/label.h>
 #include <gtkmm/liststore.h>
-#include <gtkmm/messagedialog.h>
-#include <gtkmm/notebook.h>
 #include <gtkmm/scrolledwindow.h>
 #include <gtkmm/spinbutton.h>
+#include <gtkmm/switch.h>
 #include <gtkmm/textbuffer.h>
 #include <gtkmm/textview.h>
 #include <gtkmm/tooltip.h>
@@ -139,16 +141,16 @@ private:
     DetailsDialog& dialog_;
     Glib::RefPtr<Session> const core_;
 
-    Gtk::CheckButton* honor_limits_check_ = nullptr;
-    Gtk::CheckButton* up_limited_check_ = nullptr;
+    Gtk::Switch* honor_limits_check_ = nullptr;
+    Gtk::Switch* up_limited_check_ = nullptr;
     Gtk::SpinButton* up_limit_sping_ = nullptr;
-    Gtk::CheckButton* down_limited_check_ = nullptr;
+    Gtk::Switch* down_limited_check_ = nullptr;
     Gtk::SpinButton* down_limit_spin_ = nullptr;
-    Gtk::ComboBox* bandwidth_combo_ = nullptr;
+    AdwComboRow* bandwidth_combo_ = nullptr;
 
-    Gtk::ComboBox* ratio_combo_ = nullptr;
+    AdwComboRow* ratio_combo_ = nullptr;
     Gtk::SpinButton* ratio_spin_ = nullptr;
-    Gtk::ComboBox* idle_combo_ = nullptr;
+    AdwComboRow* idle_combo_ = nullptr;
     Gtk::SpinButton* idle_spin_ = nullptr;
     Gtk::SpinButton* max_peers_spin_ = nullptr;
 
@@ -200,7 +202,8 @@ private:
     Gtk::CheckButton* all_check_ = nullptr;
 
     FileList* file_list_ = nullptr;
-    Gtk::Label* file_label_ = nullptr;
+    Gtk::Widget* file_label_ = nullptr;
+    AdwWindowTitle* window_title_ = nullptr;
 
     std::vector<tr_torrent_id_t> ids_;
     sigc::connection periodic_refresh_tag_;
@@ -209,10 +212,10 @@ private:
     Glib::Quark const TEXT_BUFFER_KEY = Glib::Quark("tr-text-buffer-key");
     Glib::Quark const URL_ENTRY_KEY = Glib::Quark("tr-url-entry-key");
 
-    static guint last_page_;
+    static std::string last_page_;
 };
 
-guint DetailsDialog::Impl::last_page_ = 0;
+std::string DetailsDialog::Impl::last_page_;
 
 std::vector<tr_torrent*> DetailsDialog::Impl::getTorrents() const
 {
@@ -228,7 +231,7 @@ std::vector<tr_torrent*> DetailsDialog::Impl::getTorrents() const
 namespace
 {
 
-void set_togglebutton_if_different(Gtk::CheckButton* toggle, sigc::connection& tag, bool value)
+void set_togglebutton_if_different(Gtk::Switch* toggle, sigc::connection& tag, bool value)
 {
     bool const currentValue = toggle->get_active();
 
@@ -264,11 +267,17 @@ void set_double_spin_if_different(Gtk::SpinButton* spin, sigc::connection& tag, 
     }
 }
 
-void unset_combo(Gtk::ComboBox* combobox, sigc::connection& tag)
+void unset_combo(AdwComboRow* combo_row, sigc::connection& tag)
 {
     tag.block();
-    combobox->set_active(-1);
+    adw_combo_row_set_selected(combo_row, GTK_INVALID_LIST_POSITION);
     tag.unblock();
+}
+
+// Notifies when an AdwComboRow's selection changes.
+auto signal_selected_changed(AdwComboRow* combo_row)
+{
+    return Glib::PropertyProxy<guint>(Glib::wrap(GTK_WIDGET(combo_row)), "selected").signal_changed();
 }
 
 } // namespace
@@ -360,7 +369,7 @@ void DetailsDialog::Impl::refreshOptions(std::vector<tr_torrent*> const& torrent
         if (is_uniform)
         {
             bandwidth_combo_tag_.block();
-            gtr_combo_box_set_active_enum(*bandwidth_combo_, baseline);
+            gtr_combo_row_set_active_enum(bandwidth_combo_, baseline);
             bandwidth_combo_tag_.unblock();
         }
         else
@@ -380,7 +389,7 @@ void DetailsDialog::Impl::refreshOptions(std::vector<tr_torrent*> const& torrent
         if (is_uniform)
         {
             ratio_combo_tag_.block();
-            gtr_combo_box_set_active_enum(*ratio_combo_, baseline);
+            gtr_combo_row_set_active_enum(ratio_combo_, baseline);
             gtr_widget_set_visible(*ratio_spin_, baseline == TR_RATIOLIMIT_SINGLE);
             ratio_combo_tag_.unblock();
         }
@@ -404,7 +413,7 @@ void DetailsDialog::Impl::refreshOptions(std::vector<tr_torrent*> const& torrent
         if (is_uniform)
         {
             idle_combo_tag_.block();
-            gtr_combo_box_set_active_enum(*idle_combo_, baseline);
+            gtr_combo_row_set_active_enum(idle_combo_, baseline);
             gtr_widget_set_visible(*idle_spin_, baseline == TR_IDLELIMIT_SINGLE);
             idle_combo_tag_.unblock();
         }
@@ -425,66 +434,74 @@ void DetailsDialog::Impl::refreshOptions(std::vector<tr_torrent*> const& torrent
     }
 }
 
-void DetailsDialog::Impl::options_page_init(Glib::RefPtr<Gtk::Builder> const& /*builder*/)
+void DetailsDialog::Impl::options_page_init(Glib::RefPtr<Gtk::Builder> const& builder)
 {
-    auto const speed_units_kbyps_str = Speed::units().display_name(Speed::Units::KByps);
+    auto const speed_units_kbyps_str = std::string(Speed::units().display_name(Speed::Units::KByps));
+    for (auto const* const row_name : { "download_limit_row", "upload_limit_row" })
+    {
+        adw_action_row_set_subtitle(ADW_ACTION_ROW(gtr_get_gobject(builder, row_name)), speed_units_kbyps_str.c_str());
+    }
 
-    honor_limits_check_tag_ = honor_limits_check_->signal_toggled().connect(
+    honor_limits_check_tag_ = honor_limits_check_->property_active().signal_changed().connect(
         [this]() { torrent_set_field(TR_KEY_honors_session_limits, honor_limits_check_->get_active()); });
 
-    down_limited_check_->set_label(
-        fmt::format(fmt::runtime(down_limited_check_->get_label().raw()), fmt::arg("speed_units", speed_units_kbyps_str)));
-    down_limited_check_tag_ = down_limited_check_->signal_toggled().connect(
+    down_limited_check_tag_ = down_limited_check_->property_active().signal_changed().connect(
         [this]() { torrent_set_field(TR_KEY_download_limited, down_limited_check_->get_active()); });
 
     down_limit_spin_->set_adjustment(Gtk::Adjustment::create(0, 0, std::numeric_limits<int>::max(), 5));
     down_limit_spin_tag_ = down_limit_spin_->signal_value_changed().connect(
         [this]() { torrent_set_field(TR_KEY_download_limit, down_limit_spin_->get_value_as_int()); });
 
-    up_limited_check_->set_label(
-        fmt::format(fmt::runtime(up_limited_check_->get_label().raw()), fmt::arg("speed_units", speed_units_kbyps_str)));
-    up_limited_check_tag_ = up_limited_check_->signal_toggled().connect(
+    up_limited_check_tag_ = up_limited_check_->property_active().signal_changed().connect(
         [this]() { torrent_set_field(TR_KEY_upload_limited, up_limited_check_->get_active()); });
 
     up_limit_sping_->set_adjustment(Gtk::Adjustment::create(0, 0, std::numeric_limits<int>::max(), 5));
     up_limit_spin_tag_ = up_limit_sping_->signal_value_changed().connect(
         [this]() { torrent_set_field(TR_KEY_upload_limit, up_limit_sping_->get_value_as_int()); });
 
-    gtr_priority_combo_init(*bandwidth_combo_);
-    bandwidth_combo_tag_ = bandwidth_combo_->signal_changed().connect(
-        [this]() { torrent_set_field(TR_KEY_bandwidth_priority, gtr_combo_box_get_active_enum(*bandwidth_combo_)); });
+    gtr_priority_combo_row_init(bandwidth_combo_);
+    bandwidth_combo_tag_ = signal_selected_changed(bandwidth_combo_)
+                               .connect(
+                                   [this]()
+                                   {
+                                       torrent_set_field(
+                                           TR_KEY_bandwidth_priority,
+                                           gtr_combo_row_get_active_enum(bandwidth_combo_));
+                                   });
 
-    gtr_combo_box_set_enum(
-        *ratio_combo_,
+    gtr_combo_row_set_enum(
+        ratio_combo_,
         {
             { _("Use global settings"), TR_RATIOLIMIT_GLOBAL },
             { _("Seed regardless of ratio"), TR_RATIOLIMIT_UNLIMITED },
-            { _("Stop seeding at ratio:"), TR_RATIOLIMIT_SINGLE },
+            { _("Stop seeding at ratio"), TR_RATIOLIMIT_SINGLE },
         });
-    ratio_combo_tag_ = ratio_combo_->signal_changed().connect(
-        [this]()
-        {
-            torrent_set_field(TR_KEY_seed_ratio_mode, gtr_combo_box_get_active_enum(*ratio_combo_));
-            refresh();
-        });
+    ratio_combo_tag_ = signal_selected_changed(ratio_combo_)
+                           .connect(
+                               [this]()
+                               {
+                                   torrent_set_field(TR_KEY_seed_ratio_mode, gtr_combo_row_get_active_enum(ratio_combo_));
+                                   refresh();
+                               });
     ratio_spin_->set_adjustment(Gtk::Adjustment::create(0, 0, 1000, .05));
     ratio_spin_->set_width_chars(7);
     ratio_spin_tag_ = ratio_spin_->signal_value_changed().connect(
         [this]() { torrent_set_field(TR_KEY_seed_ratio_limit, ratio_spin_->get_value()); });
 
-    gtr_combo_box_set_enum(
-        *idle_combo_,
+    gtr_combo_row_set_enum(
+        idle_combo_,
         {
             { _("Use global settings"), TR_IDLELIMIT_GLOBAL },
             { _("Seed regardless of activity"), TR_IDLELIMIT_UNLIMITED },
-            { _("Stop seeding if idle for N minutes:"), TR_IDLELIMIT_SINGLE },
+            { _("Stop seeding when idle"), TR_IDLELIMIT_SINGLE },
         });
-    idle_combo_tag_ = idle_combo_->signal_changed().connect(
-        [this]()
-        {
-            torrent_set_field(TR_KEY_seed_idle_mode, gtr_combo_box_get_active_enum(*idle_combo_));
-            refresh();
-        });
+    idle_combo_tag_ = signal_selected_changed(idle_combo_)
+                          .connect(
+                              [this]()
+                              {
+                                  torrent_set_field(TR_KEY_seed_idle_mode, gtr_combo_row_get_active_enum(idle_combo_));
+                                  refresh();
+                              });
     idle_spin_->set_adjustment(Gtk::Adjustment::create(1, 1, 40320, 5));
     idle_spin_tag_ = idle_spin_->signal_value_changed().connect(
         [this]() { torrent_set_field(TR_KEY_seed_idle_limit, idle_spin_->get_value_as_int()); });
@@ -1693,11 +1710,29 @@ void DetailsDialog::Impl::peer_page_init(Glib::RefPtr<Gtk::Builder> const& build
 namespace
 {
 
-auto constexpr ErrMarkupBegin = "<span color='red'>"sv;
+// Status colors match libadwaita's error, accent and success colors for the current color scheme.
+[[nodiscard]] bool is_dark()
+{
+    return adw_style_manager_get_dark(adw_style_manager_get_default()) != FALSE;
+}
+
+[[nodiscard]] std::string_view ErrMarkupBegin()
+{
+    return is_dark() ? "<span color='#ff938c'>"sv : "<span color='#c30000'>"sv;
+}
+
+[[nodiscard]] std::string_view TimeoutMarkupBegin()
+{
+    return is_dark() ? "<span color='#99c1f1'>"sv : "<span color='#1c71d8'>"sv;
+}
+
+[[nodiscard]] std::string_view SuccessMarkupBegin()
+{
+    return is_dark() ? "<span color='#78e9ab'>"sv : "<span color='#1b8553'>"sv;
+}
+
 auto constexpr ErrMarkupEnd = "</span>"sv;
-auto constexpr TimeoutMarkupBegin = "<span color='#246'>"sv;
 auto constexpr TimeoutMarkupEnd = "</span>"sv;
-auto constexpr SuccessMarkupBegin = "<span color='#080'>"sv;
 auto constexpr SuccessMarkupEnd = "</span>"sv;
 
 std::array<std::string_view, 3> const text_dir_mark = { ""sv, "\u200E"sv, "\u200F"sv };
@@ -1720,7 +1755,7 @@ void appendAnnounceInfo(tr_tracker_view const& tracker, time_t const now, Gtk::T
                     "Got a list of {markup_begin}{peer_count} peer{markup_end} {time_span_ago}",
                     "Got a list of {markup_begin}{peer_count} peers{markup_end} {time_span_ago}",
                     tracker.lastAnnouncePeerCount)),
-                fmt::arg("markup_begin", SuccessMarkupBegin),
+                fmt::arg("markup_begin", SuccessMarkupBegin()),
                 fmt::arg("peer_count", tracker.lastAnnouncePeerCount),
                 fmt::arg("markup_end", SuccessMarkupEnd),
                 fmt::arg("time_span_ago", time_span_ago));
@@ -1730,7 +1765,7 @@ void appendAnnounceInfo(tr_tracker_view const& tracker, time_t const now, Gtk::T
             gstr << fmt::format(
                 // {markup_begin} and {markup_end} should surround the time_span
                 fmt::runtime(_("Peer list request {markup_begin}timed out {time_span_ago}{markup_end}; will retry")),
-                fmt::arg("markup_begin", TimeoutMarkupBegin),
+                fmt::arg("markup_begin", TimeoutMarkupBegin()),
                 fmt::arg("time_span_ago", time_span_ago),
                 fmt::arg("markup_end", TimeoutMarkupEnd));
         }
@@ -1739,7 +1774,7 @@ void appendAnnounceInfo(tr_tracker_view const& tracker, time_t const now, Gtk::T
             gstr << fmt::format(
                 // {markup_begin} and {markup_end} should surround the error
                 fmt::runtime(_("Got an error '{markup_begin}{error}{markup_end}' {time_span_ago}")),
-                fmt::arg("markup_begin", ErrMarkupBegin),
+                fmt::arg("markup_begin", ErrMarkupBegin()),
                 fmt::arg("error", Glib::Markup::escape_text(std::data(tracker.lastAnnounceResult))),
                 fmt::arg("markup_end", ErrMarkupEnd),
                 fmt::arg("time_span_ago", time_span_ago));
@@ -1805,7 +1840,7 @@ void appendScrapeInfo(tr_tracker_view const& tracker, time_t const now, Gtk::Tex
                 fmt::arg("leecher_count", tracker.leecherCount),
                 fmt::arg("leecher_or_leechers", ngettext("leecher", "leechers", tracker.leecherCount)),
                 fmt::arg("time_span_ago", time_span_ago),
-                fmt::arg("markup_begin", SuccessMarkupBegin),
+                fmt::arg("markup_begin", SuccessMarkupBegin()),
                 fmt::arg("markup_end", SuccessMarkupEnd));
         }
         else
@@ -1815,7 +1850,7 @@ void appendScrapeInfo(tr_tracker_view const& tracker, time_t const now, Gtk::Tex
                 fmt::runtime(_("Got a scrape error '{markup_begin}{error}{markup_end}' {time_span_ago}")),
                 fmt::arg("error", Glib::Markup::escape_text(std::data(tracker.lastScrapeResult))),
                 fmt::arg("time_span_ago", time_span_ago),
-                fmt::arg("markup_begin", ErrMarkupBegin),
+                fmt::arg("markup_begin", ErrMarkupBegin()),
                 fmt::arg("markup_end", ErrMarkupEnd));
         }
     }
@@ -2086,11 +2121,10 @@ void DetailsDialog::Impl::onBackupToggled()
 namespace
 {
 
-class EditTrackersDialog : public Gtk::Dialog
+class EditTrackersDialog : public AdwDialogOwner
 {
 public:
     EditTrackersDialog(
-        BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         DetailsDialog& parent,
         Glib::RefPtr<Session> const& core,
@@ -2107,9 +2141,8 @@ public:
         tr_torrent const* tor);
 
 private:
-    void on_response(int response) override;
+    void on_save();
 
-private:
     DetailsDialog& parent_;
     Glib::RefPtr<Session> const core_;
     tr_torrent_id_t const torrent_id_;
@@ -2117,20 +2150,20 @@ private:
 };
 
 EditTrackersDialog::EditTrackersDialog(
-    BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     DetailsDialog& parent,
     Glib::RefPtr<Session> const& core,
     tr_torrent const* torrent)
-    : Gtk::Dialog(cast_item)
+    : AdwDialogOwner(builder, "EditTrackersDialog")
     , parent_(parent)
     , core_(core)
     , torrent_id_(tr_torrentId(torrent))
     , urls_view_(gtr_get_widget<Gtk::TextView>(builder, "urls_view"))
 {
-    set_title(
-        fmt::format(fmt::runtime(_("{torrent_name} - Edit Trackers")), fmt::arg("torrent_name", tr_torrentName(torrent))));
-    set_transient_for(parent);
+    adw_window_title_set_subtitle(ADW_WINDOW_TITLE(gtr_get_gobject(builder, "window_title")), tr_torrentName(torrent).c_str());
+
+    gtr_get_widget<Gtk::Button>(builder, "cancel_button")->signal_clicked().connect([this]() { close(); });
+    gtr_get_widget<Gtk::Button>(builder, "save_button")->signal_clicked().connect([this]() { on_save(); });
 
     urls_view_->get_buffer()->set_text(tr_torrentGetTrackerList(torrent));
 }
@@ -2141,46 +2174,23 @@ std::unique_ptr<EditTrackersDialog> EditTrackersDialog::create(
     tr_torrent const* torrent)
 {
     auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("EditTrackersDialog.ui"));
-    return std::unique_ptr<EditTrackersDialog>(
-        gtr_get_widget_derived<EditTrackersDialog>(builder, "EditTrackersDialog", parent, core, torrent));
+    return std::make_unique<EditTrackersDialog>(builder, parent, core, torrent);
 }
 
-void EditTrackersDialog::on_response(int response)
+void EditTrackersDialog::on_save()
 {
-    bool do_destroy = true;
-
-    if (response == Gtk::ResponseType::ACCEPT)
+    if (auto* const tor = core_->find_torrent(torrent_id_); tor != nullptr)
     {
-        auto const text_buffer = urls_view_->get_buffer();
-
-        if (auto* const tor = core_->find_torrent(torrent_id_); tor != nullptr)
+        if (!tr_torrentSetTrackerList(tor, urls_view_->get_buffer()->get_text(false).raw()))
         {
-            if (tr_torrentSetTrackerList(tor, text_buffer->get_text(false).raw()))
-            {
-                parent_.refresh();
-            }
-            else
-            {
-                auto w = std::make_shared<Gtk::MessageDialog>(
-                    *this,
-                    _("List contains invalid URLs"),
-                    false,
-                    Gtk::MessageType::ERROR,
-                    Gtk::ButtonsType::CLOSE,
-                    true);
-                w->set_secondary_text(_("Please correct the errors and try again."));
-                w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
-                w->show();
-
-                do_destroy = false;
-            }
+            gtr_alert(widget(), _("List contains invalid URLs"), _("Please correct the errors and try again."));
+            return;
         }
+
+        parent_.refresh();
     }
 
-    if (do_destroy)
-    {
-        close();
-    }
+    close();
 }
 
 } // namespace
@@ -2189,9 +2199,7 @@ void DetailsDialog::Impl::on_edit_trackers()
 {
     if (auto const* const tor = tracker_list_get_current_torrent(); tor != nullptr)
     {
-        auto d = std::shared_ptr<EditTrackersDialog>(EditTrackersDialog::create(dialog_, core_, tor));
-        gtr_window_on_close(*d, [d]() mutable { d.reset(); });
-        d->show();
+        gtr_present_dialog(EditTrackersDialog::create(dialog_, core_, tor), dialog_);
     }
 }
 
@@ -2208,11 +2216,11 @@ void DetailsDialog::Impl::on_tracker_list_selection_changed()
 namespace
 {
 
-class AddTrackerDialog : public Gtk::Dialog
+// The "add" response is enabled only for a valid tracker URL, so responding never fails.
+class AddTrackerDialog : public AdwDialogOwner
 {
 public:
     AddTrackerDialog(
-        BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         DetailsDialog& parent,
         Glib::RefPtr<Session> const& core,
@@ -2221,7 +2229,7 @@ public:
     AddTrackerDialog(AddTrackerDialog const&) = delete;
     AddTrackerDialog& operator=(AddTrackerDialog&&) = delete;
     AddTrackerDialog& operator=(AddTrackerDialog const&) = delete;
-    ~AddTrackerDialog() override = default;
+    ~AddTrackerDialog() override;
 
     static std::unique_ptr<AddTrackerDialog> create(
         DetailsDialog& parent,
@@ -2229,9 +2237,9 @@ public:
         tr_torrent const* tor);
 
 private:
-    void on_response(int response) override;
+    [[nodiscard]] Glib::ustring get_url() const;
+    void on_add();
 
-private:
     DetailsDialog& parent_;
     Glib::RefPtr<Session> const core_;
     tr_torrent_id_t const torrent_id_;
@@ -2239,24 +2247,34 @@ private:
 };
 
 AddTrackerDialog::AddTrackerDialog(
-    BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     DetailsDialog& parent,
     Glib::RefPtr<Session> const& core,
     tr_torrent const* torrent)
-    : Gtk::Dialog(cast_item)
+    : AdwDialogOwner(builder, "AddTrackerDialog")
     , parent_(parent)
     , core_(core)
     , torrent_id_(tr_torrentId(torrent))
     , url_entry_(gtr_get_widget<Gtk::Entry>(builder, "url_entry"))
 {
-    set_title(fmt::format(fmt::runtime(_("{torrent_name} - Add Tracker")), fmt::arg("torrent_name", tr_torrentName(torrent))));
-    set_transient_for(parent);
+    auto* const alert = ADW_ALERT_DIALOG(gobj());
+    adw_alert_dialog_set_body(alert, tr_torrentName(torrent).c_str());
 
-    auto* const accept = get_widget_for_response(Gtk::ResponseType::ACCEPT);
-    set_default_widget(*accept);
-
+    url_entry_->signal_changed().connect(
+        [this, alert]()
+        { adw_alert_dialog_set_response_enabled(alert, "add", tr_urlIsValidTracker(get_url().c_str()) ? TRUE : FALSE); });
     gtr_paste_clipboard_url_into_entry(*url_entry_);
+
+    g_signal_connect_swapped(
+        alert,
+        "response::add",
+        G_CALLBACK(+[](AddTrackerDialog* self, char const* /*response*/) { self->on_add(); }),
+        this);
+}
+
+AddTrackerDialog::~AddTrackerDialog()
+{
+    g_signal_handlers_disconnect_by_data(gobj(), this);
 }
 
 std::unique_ptr<AddTrackerDialog> AddTrackerDialog::create(
@@ -2265,41 +2283,22 @@ std::unique_ptr<AddTrackerDialog> AddTrackerDialog::create(
     tr_torrent const* torrent)
 {
     auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("AddTrackerDialog.ui"));
-    return std::unique_ptr<AddTrackerDialog>(
-        gtr_get_widget_derived<AddTrackerDialog>(builder, "AddTrackerDialog", parent, core, torrent));
+    return std::make_unique<AddTrackerDialog>(builder, parent, core, torrent);
 }
 
-void AddTrackerDialog::on_response(int response)
+Glib::ustring AddTrackerDialog::get_url() const
 {
-    bool destroy = true;
+    return gtr_str_strip(url_entry_->get_text());
+}
 
-    if (response == Gtk::ResponseType::ACCEPT)
-    {
-        auto const url = gtr_str_strip(url_entry_->get_text());
-
-        if (!url.empty())
-        {
-            if (tr_urlIsValidTracker(url.c_str()))
-            {
-                // TODO(ckerr) migrate to `TR_KEY_tracker_list`
-                auto params = tr_variant::Map{ 2U };
-                params.try_emplace(TR_KEY_ids, Session::to_variant({ torrent_id_ }));
-                params.try_emplace(TR_KEY_tracker_add, Session::to_variant({ url.raw() }));
-                core_->exec(TR_KEY_torrent_set, std::move(params));
-                parent_.refresh();
-            }
-            else
-            {
-                gtr_unrecognized_url_dialog(*this, url);
-                destroy = false;
-            }
-        }
-    }
-
-    if (destroy)
-    {
-        close();
-    }
+void AddTrackerDialog::on_add()
+{
+    // TODO(ckerr) migrate to `TR_KEY_tracker_list`
+    auto params = tr_variant::Map{ 2U };
+    params.try_emplace(TR_KEY_ids, Session::to_variant({ torrent_id_ }));
+    params.try_emplace(TR_KEY_tracker_add, Session::to_variant({ get_url().raw() }));
+    core_->exec(TR_KEY_torrent_set, std::move(params));
+    parent_.refresh();
 }
 
 } // namespace
@@ -2308,9 +2307,7 @@ void DetailsDialog::Impl::on_tracker_list_add_button_clicked()
 {
     if (auto const* const tor = tracker_list_get_current_torrent(); tor != nullptr)
     {
-        auto d = std::shared_ptr<AddTrackerDialog>(AddTrackerDialog::create(dialog_, core_, tor));
-        gtr_window_on_close(*d, [d]() mutable { d.reset(); });
-        d->show();
+        gtr_present_dialog(AddTrackerDialog::create(dialog_, core_, tor), dialog_);
     }
 }
 
@@ -2402,7 +2399,7 @@ void DetailsDialog::Impl::refresh()
 
     if (torrents.empty())
     {
-        dialog_.response(Gtk::ResponseType::CLOSE);
+        dialog_.close();
     }
 }
 
@@ -2431,7 +2428,7 @@ DetailsDialog::DetailsDialog(
     Glib::RefPtr<Gtk::Builder> const& builder,
     Gtk::Window& parent,
     Glib::RefPtr<Session> const& core)
-    : Gtk::Dialog(cast_item)
+    : Gtk::Window(cast_item)
     , impl_(std::make_unique<Impl>(*this, builder, core))
 {
     set_transient_for(parent);
@@ -2442,15 +2439,15 @@ DetailsDialog::~DetailsDialog() = default;
 DetailsDialog::Impl::Impl(DetailsDialog& dialog, Glib::RefPtr<Gtk::Builder> const& builder, Glib::RefPtr<Session> const& core)
     : dialog_(dialog)
     , core_(core)
-    , honor_limits_check_(gtr_get_widget<Gtk::CheckButton>(builder, "honor_limits_check"))
-    , up_limited_check_(gtr_get_widget<Gtk::CheckButton>(builder, "upload_limit_check"))
+    , honor_limits_check_(gtr_get_widget<Gtk::Switch>(builder, "honor_limits_check"))
+    , up_limited_check_(gtr_get_widget<Gtk::Switch>(builder, "upload_limit_check"))
     , up_limit_sping_(gtr_get_widget<Gtk::SpinButton>(builder, "upload_limit_spin"))
-    , down_limited_check_(gtr_get_widget<Gtk::CheckButton>(builder, "download_limit_check"))
+    , down_limited_check_(gtr_get_widget<Gtk::Switch>(builder, "download_limit_check"))
     , down_limit_spin_(gtr_get_widget<Gtk::SpinButton>(builder, "download_limit_spin"))
-    , bandwidth_combo_(gtr_get_widget<Gtk::ComboBox>(builder, "priority_combo"))
-    , ratio_combo_(gtr_get_widget<Gtk::ComboBox>(builder, "ratio_limit_combo"))
+    , bandwidth_combo_(ADW_COMBO_ROW(gtr_get_gobject(builder, "priority_combo")))
+    , ratio_combo_(ADW_COMBO_ROW(gtr_get_gobject(builder, "ratio_limit_combo")))
     , ratio_spin_(gtr_get_widget<Gtk::SpinButton>(builder, "ratio_limit_spin"))
-    , idle_combo_(gtr_get_widget<Gtk::ComboBox>(builder, "idle_limit_combo"))
+    , idle_combo_(ADW_COMBO_ROW(gtr_get_gobject(builder, "idle_limit_combo")))
     , idle_spin_(gtr_get_widget<Gtk::SpinButton>(builder, "idle_limit_spin"))
     , max_peers_spin_(gtr_get_widget<Gtk::SpinButton>(builder, "max_peers_spin"))
     , added_lb_(gtr_get_widget<Gtk::Label>(builder, "added_value_label"))
@@ -2477,7 +2474,8 @@ DetailsDialog::Impl::Impl(DetailsDialog& dialog, Glib::RefPtr<Gtk::Builder> cons
     , scrape_check_(gtr_get_widget<Gtk::CheckButton>(builder, "more_tracker_details_check"))
     , all_check_(gtr_get_widget<Gtk::CheckButton>(builder, "backup_trackers_check"))
     , file_list_(gtr_get_widget_derived<FileList>(builder, "files_view_scroll", "files_view", core, 0))
-    , file_label_(gtr_get_widget<Gtk::Label>(builder, "files_label"))
+    , file_label_(gtr_get_widget<Gtk::Widget>(builder, "files_label"))
+    , window_title_(ADW_WINDOW_TITLE(gtr_get_gobject(builder, "window_title")))
 {
     /* return saved window size */
     auto const width = gtr_pref_int_get<int>(TR_KEY_details_window_width);
@@ -2485,8 +2483,6 @@ DetailsDialog::Impl::Impl(DetailsDialog& dialog, Glib::RefPtr<Gtk::Builder> cons
     dialog_.set_default_size(width, height);
     dialog_.property_default_width().signal_changed().connect(sigc::mem_fun(*this, &Impl::on_details_window_size_allocated));
     dialog_.property_default_height().signal_changed().connect(sigc::mem_fun(*this, &Impl::on_details_window_size_allocated));
-
-    dialog_.signal_response().connect(sigc::hide<0>(sigc::mem_fun(dialog_, &DetailsDialog::close)));
 
     info_page_init(builder);
     peer_page_init(builder);
@@ -2497,9 +2493,14 @@ DetailsDialog::Impl::Impl(DetailsDialog& dialog, Glib::RefPtr<Gtk::Builder> cons
         [this]() { return refresh(), true; },
         SECONDARY_WINDOW_REFRESH_INTERVAL_SECONDS);
 
-    auto* const n = gtr_get_widget<Gtk::Notebook>(builder, "dialog_pages");
-    n->set_current_page(static_cast<int>(last_page_));
-    n->signal_switch_page().connect([](Gtk::Widget* /*page*/, guint page_number) { last_page_ = page_number; });
+    auto* const pages = gtr_get_widget<Gtk::Widget>(builder, "dialog_pages");
+    if (!last_page_.empty())
+    {
+        adw_view_stack_set_visible_child_name(ADW_VIEW_STACK(pages->gobj()), last_page_.c_str());
+    }
+    Glib::PropertyProxy<Glib::ustring>(pages, "visible-child-name")
+        .signal_changed()
+        .connect([pages]() { last_page_ = adw_view_stack_get_visible_child_name(ADW_VIEW_STACK(pages->gobj())); });
 }
 
 void DetailsDialog::set_torrents(std::vector<tr_torrent_id_t> const& ids)
@@ -2524,14 +2525,20 @@ void DetailsDialog::Impl::set_torrents(std::vector<tr_torrent_id_t> const& ids)
         int const id = ids.front();
         auto const* tor = core_->find_torrent(id);
         title = fmt::format(fmt::runtime(_("{torrent_name} Properties")), fmt::arg("torrent_name", tr_torrentName(tor)));
+        adw_window_title_set_title(window_title_, tr_torrentName(tor).c_str());
     }
     else
     {
         title = fmt::format(
             fmt::runtime(ngettext("Properties - {torrent_count:L} Torrent", "Properties - {torrent_count:L} Torrents", len)),
             fmt::arg("torrent_count", len));
+        adw_window_title_set_title(
+            window_title_,
+            fmt::format(fmt::runtime(ngettext("{count:L} Torrent", "{count:L} Torrents", len)), fmt::arg("count", len))
+                .c_str());
     }
 
+    adw_window_title_set_subtitle(window_title_, _("Properties"));
     dialog_.set_title(title);
 
     refresh();
