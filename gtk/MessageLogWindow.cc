@@ -6,10 +6,12 @@
 #include "MessageLogWindow.h"
 
 #include "Actions.h"
+#include "Dialogs.h"
 #include "Prefs.h"
 #include "PrefsDialog.h"
 #include "Session.h"
 #include "Utils.h"
+#include <adwaita.h>
 
 #include <libtransmission/log.h>
 
@@ -22,10 +24,11 @@
 #include <glibmm/ustring.h>
 #include <glibmm/variant.h>
 #include <gtkmm/cellrenderertext.h>
-#include <gtkmm/combobox.h>
+#include <gtkmm/dialog.h> /* Gtk::ResponseType */
+#include <gtkmm/dropdown.h>
 #include <gtkmm/filechoosernative.h>
 #include <gtkmm/liststore.h>
-#include <gtkmm/messagedialog.h>
+#include <gtkmm/stringlist.h>
 #include <gtkmm/treemodel.h>
 #include <gtkmm/treemodelcolumn.h>
 #include <gtkmm/treemodelfilter.h>
@@ -87,8 +90,8 @@ private:
     void onPauseToggled(Gio::SimpleAction& action);
 
     void scroll_to_bottom();
-    void level_combo_changed_cb(Gtk::ComboBox* combo_box);
-    static void level_combo_init(Gtk::ComboBox* level_combo);
+    void level_combo_changed_cb(Gtk::DropDown* level_combo);
+    static void level_combo_init(Gtk::DropDown* level_combo);
 
     [[nodiscard]] bool is_pinned_to_new() const;
     [[nodiscard]] bool isRowVisible(Gtk::TreeModel::const_iterator const& iter) const;
@@ -176,27 +179,31 @@ void MessageLogWindow::Impl::scroll_to_bottom()
 ****/
 
 // static
-void MessageLogWindow::Impl::level_combo_init(Gtk::ComboBox* level_combo)
+// The drop-down's items are in the same order as level_names_.
+void MessageLogWindow::Impl::level_combo_init(Gtk::DropDown* level_combo)
 {
-    auto const pref_level = gtr_pref_lookup<tr_log_level>(TR_KEY_message_level);
-    auto const default_level = TR_LOG_INFO;
+    auto const pref_level = gtr_pref_lookup<tr_log_level>(TR_KEY_message_level).value_or(TR_LOG_INFO);
 
-    auto has_pref_level = false;
-    auto items = std::vector<std::pair<Glib::ustring, int>>{};
-    items.reserve(std::size(level_names_));
+    auto const names = Gtk::StringList::create();
+    auto selected = 0U;
     for (auto const& [level, name] : level_names_)
     {
-        items.emplace_back(g_dpgettext2(nullptr, "Logging level", name), level);
-        has_pref_level |= level == pref_level;
+        if (level == pref_level)
+        {
+            selected = names->get_n_items();
+        }
+
+        names->append(g_dpgettext2(nullptr, "Logging level", name));
     }
 
-    gtr_combo_box_set_enum(*level_combo, items);
-    gtr_combo_box_set_active_enum(*level_combo, has_pref_level ? *pref_level : default_level);
+    level_combo->set_model(names);
+    level_combo->set_selected(selected);
 }
 
-void MessageLogWindow::Impl::level_combo_changed_cb(Gtk::ComboBox* combo_box)
+void MessageLogWindow::Impl::level_combo_changed_cb(Gtk::DropDown* level_combo)
 {
-    auto const level = static_cast<tr_log_level>(gtr_combo_box_get_active_enum(*combo_box));
+    auto const selected = std::min(level_combo->get_selected(), guint{ std::size(level_names_) - 1U });
+    auto const level = level_names_.at(selected).first;
     bool const pinned_to_new = is_pinned_to_new();
 
     tr_logSetLevel(level);
@@ -247,19 +254,13 @@ void MessageLogWindow::Impl::doSave(std::string const& filename)
     }
     catch (std::ios_base::failure const& e)
     {
-        auto w = std::make_shared<Gtk::MessageDialog>(
+        gtr_alert(
             window_,
             fmt::format(
                 fmt::runtime(_("Couldn't save '{path}': {error} ({error_code})")),
                 fmt::arg("path", Glib::filename_to_utf8(filename)),
                 fmt::arg("error", e.code().message()),
-                fmt::arg("error_code", e.code().value())),
-            false,
-            Gtk::MessageType::ERROR,
-            Gtk::ButtonsType::CLOSE);
-        w->set_secondary_text(e.code().message());
-        w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
-        w->show();
+                fmt::arg("error_code", e.code().value())));
     }
 }
 
@@ -301,19 +302,25 @@ void MessageLogWindow::Impl::onPauseToggled(Gio::SimpleAction& action)
 namespace
 {
 
+// Matches libadwaita's error, warning and dimmed text colors for the current color scheme.
 void setForegroundColor(Gtk::CellRendererText* renderer, tr_log_level level)
 {
+    bool const dark = adw_style_manager_get_dark(adw_style_manager_get_default()) != FALSE;
+
     switch (level)
     {
     case TR_LOG_CRITICAL:
     case TR_LOG_ERROR:
+        renderer->property_foreground() = dark ? "#ff938c" : "#c30000";
+        break;
+
     case TR_LOG_WARN:
-        renderer->property_foreground() = "red";
+        renderer->property_foreground() = dark ? "#ffc252" : "#905400";
         break;
 
     case TR_LOG_DEBUG:
     case TR_LOG_TRACE:
-        renderer->property_foreground() = "forestgreen";
+        renderer->property_foreground() = dark ? "rgba(255,255,255,0.55)" : "rgba(0,0,6,0.55)";
         break;
 
     default:
@@ -515,9 +522,9 @@ MessageLogWindow::Impl::Impl(
     pause_action->signal_activate().connect([this, &action = *pause_action](auto const& /*value*/) { onPauseToggled(action); });
     action_group->add_action(pause_action);
 
-    auto* const level_combo = gtr_get_widget<Gtk::ComboBox>(builder, "level_combo");
+    auto* const level_combo = gtr_get_widget<Gtk::DropDown>(builder, "level_combo");
     level_combo_init(level_combo);
-    level_combo->signal_changed().connect([this, level_combo]() { level_combo_changed_cb(level_combo); });
+    level_combo->property_selected().signal_changed().connect([this, level_combo]() { level_combo_changed_cb(level_combo); });
 
     window_.insert_action_group("win", action_group);
 
