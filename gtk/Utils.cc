@@ -30,11 +30,9 @@
 #include <glibmm/i18n.h>
 #include <glibmm/quark.h>
 #include <glibmm/spawn.h>
-#include <gtkmm/cellrenderertext.h>
 #include <gtkmm/eventcontroller.h>
 #include <gtkmm/gesture.h>
 #include <gtkmm/gestureclick.h>
-#include <gtkmm/liststore.h>
 #include <gtkmm/treemodel.h>
 #include <gtkmm/treemodelcolumn.h>
 
@@ -566,12 +564,6 @@ Glib::SignalProxy<TrObjectSignalNotifyCallback> gtr_object_signal_notify(Glib::O
     return { &object, &object_signal_notify_info };
 }
 
-void gtr_object_notify_emit(Glib::ObjectBase& object)
-{
-    // NOLINTNEXTLINE(*-vararg)
-    g_signal_emit_by_name(object.gobj(), "notify", nullptr);
-}
-
 std::string gtr_get_help_uri(std::string_view const relative_path)
 {
     return fmt::format("https://transmissionbt.com/help/gtk/{}.{}x/{}", MAJOR_VERSION, MINOR_VERSION / 10, relative_path);
@@ -634,92 +626,6 @@ void gtr_open_uri(std::string_view const uri)
 }
 
 // ---
-
-namespace
-{
-
-class EnumComboModelColumns : public Gtk::TreeModelColumnRecord
-{
-public:
-    EnumComboModelColumns() noexcept
-    {
-        add(value);
-        add(label);
-    }
-
-    Gtk::TreeModelColumn<int> value;
-    Gtk::TreeModelColumn<Glib::ustring> label;
-};
-
-EnumComboModelColumns const enum_combo_cols;
-
-} // namespace
-
-void gtr_combo_box_set_active_enum(Gtk::ComboBox& combo, int value)
-{
-    auto const& column = enum_combo_cols.value;
-
-    /* do the value and current value match? */
-    if (auto const iter = combo.get_active(); iter)
-    {
-        if (iter->get_value(column) == value)
-        {
-            return;
-        }
-    }
-
-    /* find the one to select */
-    for (auto const& row : combo.get_model()->children())
-    {
-        if (row.get_value(column) == value)
-        {
-            combo.set_active(row.get_iter());
-            return;
-        }
-    }
-}
-
-void gtr_combo_box_set_enum(Gtk::ComboBox& combo, std::vector<std::pair<Glib::ustring, int>> const& items)
-{
-    auto store = Gtk::ListStore::create(enum_combo_cols);
-
-    for (auto const& [label, value] : items)
-    {
-        auto const iter = store->append();
-        (*iter)[enum_combo_cols.value] = value;
-        (*iter)[enum_combo_cols.label] = label;
-    }
-
-    combo.clear();
-    combo.set_model(store);
-
-    auto* r = Gtk::make_managed<Gtk::CellRendererText>();
-    combo.pack_start(*r, true);
-    combo.add_attribute(r->property_text(), enum_combo_cols.label);
-}
-
-int gtr_combo_box_get_active_enum(Gtk::ComboBox const& combo)
-{
-    int value = 0;
-
-    if (auto const iter = combo.get_active(); iter)
-    {
-        iter->get_value(0, value);
-    }
-
-    return value;
-}
-
-void gtr_priority_combo_init(Gtk::ComboBox& combo)
-{
-    gtr_combo_box_set_enum(
-        combo,
-        {
-            { _("High"), TR_PRI_HIGH },
-            { _("Normal"), TR_PRI_NORMAL },
-            { _("Low"), TR_PRI_LOW },
-        });
-}
 
 namespace
 {

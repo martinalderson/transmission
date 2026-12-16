@@ -15,7 +15,6 @@
 #include <glibmm/signalproxy.h>
 #include <glibmm/ustring.h>
 #include <gtkmm/builder.h>
-#include <gtkmm/combobox.h>
 #include <gtkmm/entry.h>
 #include <gtkmm/label.h>
 #include <gtkmm/listview.h>
@@ -78,7 +77,6 @@ std::string tr_format_time(time_t timestamp);
 using TrObjectSignalNotifyCallback = void(Glib::RefPtr<Glib::ObjectBase const> const&);
 
 Glib::SignalProxy<TrObjectSignalNotifyCallback> gtr_object_signal_notify(Glib::ObjectBase& object);
-void gtr_object_notify_emit(Glib::ObjectBase& object);
 
 template<typename T>
 inline GParamSpec* gtr_get_param_spec(char const* name, char const* nick, char const* blurb)
@@ -112,9 +110,7 @@ void gtr_window_raise(Gtk::Window& window);
 ****
 ***/
 
-void gtr_priority_combo_init(Gtk::ComboBox& combo);
-
-// AdwComboRow equivalents of the gtr_combo_box_*_enum() helpers: each item pairs a label with an int value.
+// Fills an AdwComboRow with labeled int values and selects among them by value.
 void gtr_combo_row_set_enum(AdwComboRow* row, std::vector<std::pair<Glib::ustring, int>> const& items);
 int gtr_combo_row_get_active_enum(AdwComboRow* row);
 void gtr_combo_row_set_active_enum(AdwComboRow* row, int value);
@@ -125,10 +121,6 @@ inline GObject* gtr_get_gobject(Glib::RefPtr<Gtk::Builder> const& builder, Glib:
 {
     return builder->get_object(name)->gobj();
 }
-
-void gtr_combo_box_set_enum(Gtk::ComboBox& combo, std::vector<std::pair<Glib::ustring, int>> const& items);
-int gtr_combo_box_get_active_enum(Gtk::ComboBox const& combo);
-void gtr_combo_box_set_active_enum(Gtk::ComboBox& combo, int value);
 
 /***
 ****

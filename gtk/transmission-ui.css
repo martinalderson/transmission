@@ -81,55 +81,13 @@
     color: var(--success-color);
 }
 
-/* Dialogs */
-
-.tr-workarea.frame {
-    border-left-width: 0;
-    border-right-width: 0;
-    border-radius: 0;
-}
-
-.tr-pad-small {
-    padding: 3px;
-}
-
-.tr-pad-normal {
-    padding: 6px;
-}
-
-.tr-pad-large {
-    padding: 12px;
-}
-
-.tr-button-box,
-.tr-dialog-content {
-    margin: 6px;
-}
-
-.tr-small {
-    font-size: small;
-}
-
-frame,
-frame border {
-    border-style: none;
-}
-
-frame > grid {
-    margin: 6px 0 0 18px;
-}
-
-frame + frame {
-    margin-top: 6px;
-}
-
 /* File and folder choosers shown as row suffixes */
 row .tr-path-button {
-  font-weight: normal;
+    font-weight: normal;
 }
 
 /* Text views shown on a card take the card's background */
 textview.tr-card-text,
 textview.tr-card-text > text {
-  background: none;
+    background: none;
 }

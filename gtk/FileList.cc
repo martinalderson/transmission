@@ -5,6 +5,7 @@
 
 #include "FileList.h"
 
+#include "Dialogs.h"
 #include "HigWorkarea.h" // GUI_PAD, GUI_PAD_BIG
 #include "IconCache.h"
 #include "PrefsDialog.h"
@@ -26,7 +27,6 @@
 #include <gtkmm/cellrendererprogress.h>
 #include <gtkmm/cellrenderertext.h>
 #include <gtkmm/cellrenderertoggle.h>
-#include <gtkmm/messagedialog.h>
 #include <gtkmm/treemodel.h>
 #include <gtkmm/treemodelcolumn.h>
 #include <gtkmm/treeselection.h>
@@ -847,21 +847,15 @@ void FileList::Impl::on_rename_done_idle(Glib::ustring const& path_string, Glib:
     }
     else
     {
-        auto w = std::make_shared<Gtk::MessageDialog>(
-            gtr_widget_get_window(widget_),
+        gtr_alert(
+            widget_,
             fmt::format(
                 fmt::runtime(_("Couldn't rename '{old_path}' as '{path}': {error} ({error_code})")),
                 fmt::arg("old_path", path_string),
                 fmt::arg("path", newname),
                 fmt::arg("error", tr_strerror(error)),
                 fmt::arg("error_code", error)),
-            false,
-            Gtk::MessageType::ERROR,
-            Gtk::ButtonsType::CLOSE,
-            true);
-        w->set_secondary_text(_("Please correct the errors and try again."));
-        w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
-        w->show();
+            _("Please correct the errors and try again."));
     }
 }
 
