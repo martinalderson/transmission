@@ -5,6 +5,7 @@
 
 #include "Utils.h"
 
+#include "Dialogs.h"
 #include "Prefs.h"
 #include "PrefsDialog.h"
 #include "Session.h"
@@ -34,13 +35,14 @@
 #include <gtkmm/gesture.h>
 #include <gtkmm/gestureclick.h>
 #include <gtkmm/liststore.h>
-#include <gtkmm/messagedialog.h>
 #include <gtkmm/treemodel.h>
 #include <gtkmm/treemodelcolumn.h>
 
 #include <fmt/format.h>
 
+#include <algorithm>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <stack>
 #include <stdexcept>
@@ -280,15 +282,7 @@ void gtr_add_torrent_error_dialog(Gtk::Widget& child, tr_torrent* duplicate_torr
         secondary = fmt::format(fmt::runtime(_("Couldn't add torrent file '{path}'")), fmt::arg("path", filename));
     }
 
-    auto w = std::make_shared<Gtk::MessageDialog>(
-        gtr_widget_get_window(child),
-        _("Couldn't open torrent"),
-        false,
-        Gtk::MessageType::ERROR,
-        Gtk::ButtonsType::CLOSE);
-    w->set_secondary_text(secondary);
-    w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
-    w->show();
+    gtr_alert(child, _("Couldn't Open Torrent"), secondary);
 }
 
 /* pop up the context menu if a user right-clicks.
@@ -727,6 +721,71 @@ void gtr_priority_combo_init(Gtk::ComboBox& combo)
         });
 }
 
+namespace
+{
+
+auto constexpr ComboRowValuesKey = "gtr-combo-row-values";
+
+std::vector<int> const* get_combo_row_values(AdwComboRow* row)
+{
+    return static_cast<std::vector<int> const*>(g_object_get_data(G_OBJECT(row), ComboRowValuesKey));
+}
+
+} // namespace
+
+void gtr_combo_row_set_enum(AdwComboRow* row, std::vector<std::pair<Glib::ustring, int>> const& items)
+{
+    auto* const labels = gtk_string_list_new(nullptr);
+    auto* const values = new std::vector<int>();
+
+    for (auto const& [label, value] : items)
+    {
+        gtk_string_list_append(labels, label.c_str());
+        values->push_back(value);
+    }
+
+    g_object_set_data_full(
+        G_OBJECT(row),
+        ComboRowValuesKey,
+        values,
+        [](gpointer data) { delete static_cast<std::vector<int>*>(data); });
+    adw_combo_row_set_model(row, G_LIST_MODEL(labels));
+    g_object_unref(labels);
+}
+
+int gtr_combo_row_get_active_enum(AdwComboRow* row)
+{
+    auto const* const values = get_combo_row_values(row);
+    auto const selected = adw_combo_row_get_selected(row);
+    return values != nullptr && selected < values->size() ? values->at(selected) : 0;
+}
+
+void gtr_combo_row_set_active_enum(AdwComboRow* row, int value)
+{
+    if (auto const* const values = get_combo_row_values(row); values != nullptr)
+    {
+        if (auto const iter = std::ranges::find(*values, value); iter != values->end())
+        {
+            if (auto const pos = static_cast<guint>(std::distance(values->begin(), iter));
+                pos != adw_combo_row_get_selected(row))
+            {
+                adw_combo_row_set_selected(row, pos);
+            }
+        }
+    }
+}
+
+void gtr_priority_combo_row_init(AdwComboRow* row)
+{
+    gtr_combo_row_set_enum(
+        row,
+        {
+            { _("High"), TR_PRI_HIGH },
+            { _("Normal"), TR_PRI_NORMAL },
+            { _("Low"), TR_PRI_LOW },
+        });
+}
+
 // ---
 
 void gtr_widget_set_visible(Gtk::Widget& widget, bool is_visible)
@@ -823,27 +882,15 @@ void gtr_window_raise([[maybe_unused]] Gtk::Window& window)
 
 void gtr_unrecognized_url_dialog(Gtk::Widget& parent, Glib::ustring const& url)
 {
-    Glib::ustring gstr;
-
-    auto w = std::make_shared<Gtk::MessageDialog>(
-        gtr_widget_get_window(parent),
-        fmt::format(fmt::runtime(_("Unsupported URL: '{url}'")), fmt::arg("url", url)),
-        false /*use markup*/,
-        Gtk::MessageType::ERROR,
-        Gtk::ButtonsType::CLOSE,
-        true /*modal*/);
-
-    gstr += fmt::format(fmt::runtime(_("Transmission doesn't know how to use '{url}'")), fmt::arg("url", url));
+    auto body = fmt::format(fmt::runtime(_("Transmission doesn't know how to use '{url}'")), fmt::arg("url", url));
 
     if (tr_magnet_metainfo{}.parseMagnet(url.raw()))
     {
-        gstr += "\n \n";
-        gstr += _("This magnet link appears to be intended for something other than BitTorrent.");
+        body += "\n\n";
+        body += _("This magnet link appears to be intended for something other than BitTorrent.");
     }
 
-    w->set_secondary_text(gstr);
-    w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
-    w->show();
+    gtr_alert(parent, fmt::format(fmt::runtime(_("Unsupported URL: '{url}'")), fmt::arg("url", url)), body);
 }
 
 /***

@@ -6,6 +6,8 @@ target_sources(${TR_NAME}-gtk
     PRIVATE
         Actions.cc
         Actions.h
+        AdwDialogOwner.cc
+        AdwDialogOwner.h
         Application.cc
         Application.h
         DetailsDialog.cc

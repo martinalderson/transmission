@@ -16,7 +16,6 @@
 #include <gtkmm/filechoosernative.h>
 #include <gtkmm/image.h>
 #include <gtkmm/label.h>
-#include <gtkmm/separator.h>
 
 #include <vector>
 
@@ -75,16 +74,18 @@ PathButton::Impl::Impl([[maybe_unused]] PathButton& widget)
 {
     action_.get_proxy().signal_changed().connect([this]() { update_mode(); });
 
-    label_->set_ellipsize(Pango::EllipsizeMode::END);
+    label_->set_ellipsize(Pango::EllipsizeMode::MIDDLE);
+    label_->set_max_width_chars(24);
     label_->set_hexpand(true);
     label_->set_halign(Gtk::Align::START);
+    mode_->add_css_class("dim-label");
 
-    auto* const layout = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 5);
+    auto* const layout = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 6);
     layout->append(*image_);
     layout->append(*label_);
-    layout->append(*Gtk::make_managed<Gtk::Separator>(Gtk::Orientation::VERTICAL));
     layout->append(*mode_);
     widget_.set_child(*layout);
+    widget_.add_css_class("tr-path-button");
 
     widget_.signal_clicked().connect(sigc::mem_fun(*this, &Impl::show_dialog));
 
@@ -184,14 +185,15 @@ void PathButton::Impl::update()
         }
         catch (Glib::Error const&)
         {
-            image_->set_from_icon_name("image-missing");
+            image_->set_from_icon_name("text-x-generic");
         }
 
+        image_->set_visible(true);
         label_->set_text(file->get_basename());
     }
     else
     {
-        image_->set_from_icon_name("image-missing");
+        image_->set_visible(false);
         label_->set_text(_("(None)"));
     }
 

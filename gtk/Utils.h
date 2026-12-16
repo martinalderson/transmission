@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <adwaita.h>
+
 #include <libtransmission/transmission.h>
 #include <libtransmission/values.h>
 
@@ -111,6 +113,18 @@ void gtr_window_raise(Gtk::Window& window);
 ***/
 
 void gtr_priority_combo_init(Gtk::ComboBox& combo);
+
+// AdwComboRow equivalents of the gtr_combo_box_*_enum() helpers: each item pairs a label with an int value.
+void gtr_combo_row_set_enum(AdwComboRow* row, std::vector<std::pair<Glib::ustring, int>> const& items);
+int gtr_combo_row_get_active_enum(AdwComboRow* row);
+void gtr_combo_row_set_active_enum(AdwComboRow* row, int value);
+void gtr_priority_combo_row_init(AdwComboRow* row);
+
+// Gets a builder object that has no gtkmm wrapper type, e.g. a libadwaita widget.
+inline GObject* gtr_get_gobject(Glib::RefPtr<Gtk::Builder> const& builder, Glib::ustring const& name)
+{
+    return builder->get_object(name)->gobj();
+}
 
 void gtr_combo_box_set_enum(Gtk::ComboBox& combo, std::vector<std::pair<Glib::ustring, int>> const& items);
 int gtr_combo_box_get_active_enum(Gtk::ComboBox const& combo);

@@ -5,9 +5,10 @@
 
 #pragma once
 
+#include "AdwDialogOwner.h"
+
 #include <glibmm/refptr.h>
 #include <gtkmm/builder.h>
-#include <gtkmm/dialog.h>
 #include <gtkmm/entry.h>
 #include <gtkmm/filechoosernative.h>
 #include <gtkmm/window.h>
@@ -18,24 +19,25 @@ class Session;
 
 struct tr_ctor;
 
-class TorrentUrlChooserDialog : public Gtk::Dialog
+class TorrentUrlChooserDialog : public AdwDialogOwner
 {
 public:
-    TorrentUrlChooserDialog(
-        BaseObjectType* cast_item,
-        Glib::RefPtr<Gtk::Builder> const& builder,
-        Gtk::Window& parent,
-        Glib::RefPtr<Session> const& core);
+    TorrentUrlChooserDialog(Glib::RefPtr<Gtk::Builder> const& builder, Gtk::Widget& parent, Glib::RefPtr<Session> const& core);
     TorrentUrlChooserDialog(TorrentUrlChooserDialog&&) = delete;
     TorrentUrlChooserDialog(TorrentUrlChooserDialog const&) = delete;
     TorrentUrlChooserDialog& operator=(TorrentUrlChooserDialog&&) = delete;
     TorrentUrlChooserDialog& operator=(TorrentUrlChooserDialog const&) = delete;
-    ~TorrentUrlChooserDialog() override = default;
+    ~TorrentUrlChooserDialog() override;
 
-    static std::unique_ptr<TorrentUrlChooserDialog> create(Gtk::Window& parent, Glib::RefPtr<Session> const& core);
+    // Errors about the entered URL are shown over `parent`.
+    static std::unique_ptr<TorrentUrlChooserDialog> create(Gtk::Widget& parent, Glib::RefPtr<Session> const& core);
 
 private:
-    void onOpenURLResponse(int response, Gtk::Entry const& entry, Glib::RefPtr<Session> const& core);
+    void on_open();
+
+    Gtk::Widget& parent_;
+    Glib::RefPtr<Session> const core_;
+    Gtk::Entry* const entry_;
 };
 
 class TorrentFileChooserDialog : public Gtk::FileChooserNative
@@ -56,13 +58,11 @@ private:
     void onOpenDialogResponse(int response, Glib::RefPtr<Session> const& core);
 };
 
-class OptionsDialog : public Gtk::Dialog
+class OptionsDialog : public AdwDialogOwner
 {
 public:
     OptionsDialog(
-        BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
-        Gtk::Window& parent,
         Glib::RefPtr<Session> const& core,
         std::unique_ptr<tr_ctor, void (*)(tr_ctor*)> ctor);
     OptionsDialog(OptionsDialog&&) = delete;
@@ -72,7 +72,6 @@ public:
     ~OptionsDialog() override;
 
     static std::unique_ptr<OptionsDialog> create(
-        Gtk::Window& parent,
         Glib::RefPtr<Session> const& core,
         std::unique_ptr<tr_ctor, void (*)(tr_ctor*)> ctor);
 

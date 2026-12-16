@@ -18,8 +18,8 @@
 
 #include <giomm/file.h>
 #include <glibmm/i18n.h>
-#include <gtkmm/checkbutton.h>
-#include <gtkmm/combobox.h>
+#include <gtkmm/button.h>
+#include <gtkmm/entry.h>
 #include <gtkmm/filefilter.h>
 
 #include <memory>
@@ -63,7 +63,7 @@ private:
     void removeOldTorrent();
     void updateTorrent();
 
-    void addResponseCB(int response);
+    void add();
 
 private:
     OptionsDialog& dialog_;
@@ -75,9 +75,9 @@ private:
     tr_torrent* tor_ = nullptr;
 
     FileList* file_list_ = nullptr;
-    Gtk::CheckButton* run_check_ = nullptr;
-    Gtk::CheckButton* trash_check_ = nullptr;
-    Gtk::ComboBox* priority_combo_ = nullptr;
+    AdwSwitchRow* run_check_ = nullptr;
+    AdwSwitchRow* trash_check_ = nullptr;
+    AdwComboRow* priority_combo_ = nullptr;
     FreeSpaceLabel* freespace_label_ = nullptr;
 };
 
@@ -96,29 +96,26 @@ void OptionsDialog::Impl::removeOldTorrent()
     }
 }
 
-void OptionsDialog::Impl::addResponseCB(int response)
+void OptionsDialog::Impl::add()
 {
     if (tor_ != nullptr)
     {
-        if (response == Gtk::ResponseType::ACCEPT)
+        tr_torrentSetPriority(tor_, static_cast<tr_priority_t>(gtr_combo_row_get_active_enum(priority_combo_)));
+
+        if (adw_switch_row_get_active(run_check_))
         {
-            tr_torrentSetPriority(tor_, static_cast<tr_priority_t>(gtr_combo_box_get_active_enum(*priority_combo_)));
-
-            if (run_check_->get_active())
-            {
-                tr_torrentStart(tor_);
-            }
-
-            core_->add_torrent(Torrent::create(tor_), false);
-
-            if (trash_check_->get_active())
-            {
-                gtr_file_trash_or_remove(filename_, nullptr);
-            }
-
-            gtr_save_recent_dir("download", core_, downloadDir_);
-            tor_ = nullptr;
+            tr_torrentStart(tor_);
         }
+
+        core_->add_torrent(Torrent::create(tor_), false);
+
+        if (adw_switch_row_get_active(trash_check_))
+        {
+            gtr_file_trash_or_remove(filename_, nullptr);
+        }
+
+        gtr_save_recent_dir("download", core_, downloadDir_);
+        tor_ = nullptr;
     }
 
     dialog_.close();
@@ -127,7 +124,7 @@ void OptionsDialog::Impl::addResponseCB(int response)
 void OptionsDialog::Impl::updateTorrent()
 {
     bool const isLocalFile = tr_ctorGetSourceFile(ctor_.get()).has_value();
-    trash_check_->set_sensitive(isLocalFile);
+    gtk_widget_set_sensitive(GTK_WIDGET(trash_check_), isLocalFile);
 
     if (tor_ == nullptr)
     {
@@ -222,27 +219,22 @@ void addTorrentFilters(FileChooserT* chooser)
 ****/
 
 OptionsDialog::OptionsDialog(
-    BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
-    Gtk::Window& parent,
     Glib::RefPtr<Session> const& core,
     std::unique_ptr<tr_ctor, void (*)(tr_ctor*)> ctor)
-    : Gtk::Dialog(cast_item)
+    : AdwDialogOwner(builder, "OptionsDialog")
     , impl_(std::make_unique<Impl>(*this, builder, core, std::move(ctor)))
 {
-    set_transient_for(parent);
 }
 
 OptionsDialog::~OptionsDialog() = default;
 
 std::unique_ptr<OptionsDialog> OptionsDialog::create(
-    Gtk::Window& parent,
     Glib::RefPtr<Session> const& core,
     std::unique_ptr<tr_ctor, void (*)(tr_ctor*)> ctor)
 {
     auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("OptionsDialog.ui"));
-    return std::unique_ptr<OptionsDialog>(
-        gtr_get_widget_derived<OptionsDialog>(builder, "OptionsDialog", parent, core, std::move(ctor)));
+    return std::make_unique<OptionsDialog>(builder, core, std::move(ctor));
 }
 
 OptionsDialog::Impl::Impl(
@@ -256,16 +248,16 @@ OptionsDialog::Impl::Impl(
     , filename_{ tr_ctorGetSourceFile(ctor_.get()).value_or(""s) }
     , downloadDir_{ tr_ctorGetDownloadDir(ctor_.get(), TR_FORCE).value_or(""s) }
     , file_list_(gtr_get_widget_derived<FileList>(builder, "files_view_scroll", "files_view", core_, 0))
-    , run_check_(gtr_get_widget<Gtk::CheckButton>(builder, "start_check"))
-    , trash_check_(gtr_get_widget<Gtk::CheckButton>(builder, "trash_check"))
-    , priority_combo_(gtr_get_widget<Gtk::ComboBox>(builder, "priority_combo"))
+    , run_check_(ADW_SWITCH_ROW(gtr_get_gobject(builder, "start_check")))
+    , trash_check_(ADW_SWITCH_ROW(gtr_get_gobject(builder, "trash_check")))
+    , priority_combo_(ADW_COMBO_ROW(gtr_get_gobject(builder, "priority_combo")))
     , freespace_label_(gtr_get_widget_derived<FreeSpaceLabel>(builder, "free_space_label", core_, downloadDir_))
 {
-    dialog_.set_default_response(Gtk::ResponseType::ACCEPT);
-    dialog.signal_response().connect(sigc::mem_fun(*this, &Impl::addResponseCB));
+    gtr_get_widget<Gtk::Button>(builder, "cancel_button")->signal_clicked().connect([this]() { dialog_.close(); });
+    gtr_get_widget<Gtk::Button>(builder, "open_button")->signal_clicked().connect(sigc::mem_fun(*this, &Impl::add));
 
-    gtr_priority_combo_init(*priority_combo_);
-    gtr_combo_box_set_active_enum(*priority_combo_, TR_PRI_NORMAL);
+    gtr_priority_combo_row_init(priority_combo_);
+    gtr_combo_row_set_active_enum(priority_combo_, TR_PRI_NORMAL);
 
     auto* source_chooser = gtr_get_widget_derived<PathButton>(builder, "source_button");
     addTorrentFilters(source_chooser);
@@ -284,14 +276,14 @@ OptionsDialog::Impl::Impl(
         g_assert_not_reached();
     }
 
-    run_check_->set_active(!flag);
+    adw_switch_row_set_active(run_check_, !flag ? TRUE : FALSE);
 
     if (!tr_ctorGetDeleteSource(ctor_.get(), &flag))
     {
         g_assert_not_reached();
     }
 
-    trash_check_->set_active(flag);
+    adw_switch_row_set_active(trash_check_, flag ? TRUE : FALSE);
 
     /* trigger sourceChanged, either directly or indirectly,
      * so that it creates the tor/gtor objects */
@@ -303,8 +295,6 @@ OptionsDialog::Impl::Impl(
     {
         sourceChanged(source_chooser);
     }
-
-    dialog_.get_widget_for_response(Gtk::ResponseType::ACCEPT)->grab_focus();
 }
 
 /****
@@ -365,53 +355,45 @@ TorrentFileChooserDialog::TorrentFileChooserDialog(Gtk::Window& parent, Glib::Re
 ****
 ***/
 
-void TorrentUrlChooserDialog::onOpenURLResponse(int response, Gtk::Entry const& entry, Glib::RefPtr<Session> const& core)
-{
-    if (response == Gtk::ResponseType::CANCEL)
-    {
-        close();
-    }
-    else if (response == Gtk::ResponseType::ACCEPT)
-    {
-        auto const url = gtr_str_strip(entry.get_text());
-
-        if (url.empty())
-        {
-            return;
-        }
-
-        if (core->add_from_url(url))
-        {
-            close();
-        }
-        else
-        {
-            gtr_unrecognized_url_dialog(*this, url);
-        }
-    }
-}
-
-std::unique_ptr<TorrentUrlChooserDialog> TorrentUrlChooserDialog::create(Gtk::Window& parent, Glib::RefPtr<Session> const& core)
+std::unique_ptr<TorrentUrlChooserDialog> TorrentUrlChooserDialog::create(Gtk::Widget& parent, Glib::RefPtr<Session> const& core)
 {
     auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("TorrentUrlChooserDialog.ui"));
-    return std::unique_ptr<TorrentUrlChooserDialog>(
-        gtr_get_widget_derived<TorrentUrlChooserDialog>(builder, "TorrentUrlChooserDialog", parent, core));
+    return std::make_unique<TorrentUrlChooserDialog>(builder, parent, core);
 }
 
 TorrentUrlChooserDialog::TorrentUrlChooserDialog(
-    BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
-    Gtk::Window& parent,
+    Gtk::Widget& parent,
     Glib::RefPtr<Session> const& core)
-    : Gtk::Dialog(cast_item)
+    : AdwDialogOwner(builder, "TorrentUrlChooserDialog")
+    , parent_(parent)
+    , core_(core)
+    , entry_(gtr_get_widget<Gtk::Entry>(builder, "url_entry"))
 {
-    set_transient_for(parent);
+    auto* const alert = ADW_ALERT_DIALOG(gobj());
 
-    auto* const e = gtr_get_widget<Gtk::Entry>(builder, "url_entry");
-    auto* const accept = get_widget_for_response(Gtk::ResponseType::ACCEPT);
-    gtr_paste_clipboard_url_into_entry(*e);
+    entry_->signal_changed().connect(
+        [this, alert]()
+        { adw_alert_dialog_set_response_enabled(alert, "open", gtr_str_strip(entry_->get_text()).empty() ? FALSE : TRUE); });
+    gtr_paste_clipboard_url_into_entry(*entry_);
 
-    set_default_widget(*accept);
+    g_signal_connect_swapped(
+        alert,
+        "response::open",
+        G_CALLBACK(+[](TorrentUrlChooserDialog* self, char const* /*response*/) { self->on_open(); }),
+        this);
+}
 
-    signal_response().connect([this, e, core](int response) { onOpenURLResponse(response, *e, core); });
+TorrentUrlChooserDialog::~TorrentUrlChooserDialog()
+{
+    g_signal_handlers_disconnect_by_data(gobj(), this);
+}
+
+// The alert is already closing, so a URL that can't be added is reported over the parent.
+void TorrentUrlChooserDialog::on_open()
+{
+    if (auto const url = gtr_str_strip(entry_->get_text()); !url.empty() && !core_->add_from_url(url))
+    {
+        gtr_unrecognized_url_dialog(parent_, url);
+    }
 }

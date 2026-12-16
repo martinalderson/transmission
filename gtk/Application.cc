@@ -39,7 +39,6 @@
 #include <glibmm/miscutils.h>
 #include <glibmm/value.h>
 #include <glibmm/vectorutils.h>
-#include <gtkmm/aboutdialog.h>
 #include <gtkmm/builder.h>
 #include <gtkmm/button.h>
 #include <gtkmm/cssprovider.h>
@@ -47,7 +46,6 @@
 #include <gtkmm/eventcontrollerfocus.h>
 #include <gtkmm/icontheme.h>
 #include <gtkmm/label.h>
-#include <gtkmm/messagedialog.h>
 #include <gtkmm/shortcutcontroller.h>
 #include <gtkmm/stylecontext.h>
 #include <gtkmm/window.h>
@@ -56,6 +54,7 @@
 #include <small/set.hpp>
 
 #include <algorithm>
+#include <array>
 #include <csignal>
 #include <cstdlib> // exit()
 #include <ctime>
@@ -885,16 +884,7 @@ void Application::Impl::show_torrent_errors(Glib::ustring const& primary, std::v
         s << leader << ' ' << f << '\n';
     }
 
-    auto w = std::make_shared<Gtk::MessageDialog>(
-        *wind_,
-        primary,
-        false,
-        Gtk::MessageType::ERROR,
-        Gtk::ButtonsType::CLOSE,
-        true);
-    w->set_secondary_text(s.str());
-    w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
-    w->show();
+    gtr_alert(*wind_, primary, s.str());
 
     files.clear();
 }
@@ -948,21 +938,14 @@ void Application::Impl::on_main_window_focus_in()
 
 void Application::Impl::on_add_torrent(tr_ctor* ctor)
 {
-    auto w = std::shared_ptr<OptionsDialog>(
-        OptionsDialog::create(*wind_, core_, std::unique_ptr<tr_ctor, decltype(&tr_ctorFree)>(ctor, &tr_ctorFree)));
-
-    gtr_window_on_close(*w, [w]() mutable { w.reset(); });
+    auto dialog = OptionsDialog::create(core_, std::unique_ptr<tr_ctor, decltype(&tr_ctorFree)>(ctor, &tr_ctorFree));
 
     auto focus_controller = Gtk::EventControllerFocus::create();
     focus_controller->signal_enter().connect(sigc::mem_fun(*this, &Impl::on_main_window_focus_in));
-    w->add_controller(focus_controller);
+    dialog->widget().add_controller(focus_controller);
 
-    if (wind_ != nullptr)
-    {
-        gtr_window_set_urgency_hint(*wind_, true);
-    }
-
-    w->show();
+    gtr_window_set_urgency_hint(*wind_, true);
+    gtr_present_dialog(std::move(dialog), *wind_);
 }
 
 void Application::Impl::on_prefs_changed(tr_quark const key)
@@ -1208,34 +1191,33 @@ bool Application::Impl::update_model_loop()
 
 void Application::Impl::show_about_dialog()
 {
-    auto const uri = Glib::ustring("https://transmissionbt.com/");
-    auto const authors = std::vector<Glib::ustring>({
+    auto const* const uri = "https://transmissionbt.com/";
+    static auto developers = std::array<char const*, 4>{
         "Charles Kerr (Backend; GTK+)",
         "Mitchell Livingston (Backend; macOS)",
         "Mike Gelfand",
-    });
+        nullptr,
+    };
 
-    auto d = std::make_shared<Gtk::AboutDialog>();
-    d->set_authors(authors);
-    d->set_comments(_("A fast and easy BitTorrent client"));
-    d->set_copyright(_("Copyright © The Transmission Project"));
-    d->set_logo_icon_name(std::string(AppIconName));
-    d->set_name(Glib::get_application_name());
+    auto* const dialog = ADW_ABOUT_DIALOG(adw_about_dialog_new());
+    adw_about_dialog_set_application_name(dialog, Glib::get_application_name().c_str());
+    adw_about_dialog_set_application_icon(dialog, std::string(AppIconName).c_str());
+    adw_about_dialog_set_comments(dialog, _("A fast and easy BitTorrent client"));
+    adw_about_dialog_set_copyright(dialog, _("Copyright © The Transmission Project"));
+    adw_about_dialog_set_developers(dialog, developers.data());
     /* Translators: translate "translator-credits" as your name
        to have it appear in the credits in the "About"
        dialog */
-    d->set_translator_credits(_("translator-credits"));
-    d->set_version(LONG_VERSION_STRING);
-    d->set_website(uri);
-    d->set_website_label(uri);
+    adw_about_dialog_set_translator_credits(dialog, _("translator-credits"));
+    adw_about_dialog_set_version(dialog, LONG_VERSION_STRING);
+    adw_about_dialog_set_website(dialog, uri);
+    adw_about_dialog_set_issue_url(dialog, "https://github.com/transmission/transmission/issues");
+    adw_about_dialog_add_link(dialog, _("_Donate"), "https://transmissionbt.com/donate/");
 #ifdef SHOW_LICENSE
-    d->set_license(LICENSE);
-    d->set_wrap_license(true);
+    adw_about_dialog_set_license_type(dialog, GTK_LICENSE_CUSTOM);
+    adw_about_dialog_set_license(dialog, LICENSE);
 #endif
-    d->set_transient_for(*wind_);
-    d->set_modal(true);
-    gtr_window_on_close(*d, [d]() mutable { d.reset(); });
-    d->show();
+    adw_dialog_present(ADW_DIALOG(dialog), GTK_WIDGET(wind_->gobj()));
 }
 
 bool Application::Impl::call_rpc_for_selected_torrents(tr_quark const method)
@@ -1334,9 +1316,7 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
 
     if (action_name == "open-torrent-from-url")
     {
-        auto w = std::shared_ptr<TorrentUrlChooserDialog>(TorrentUrlChooserDialog::create(*wind_, core_));
-        gtr_window_on_close(*w, [w]() mutable { w.reset(); });
-        w->show();
+        gtr_present_dialog(TorrentUrlChooserDialog::create(*wind_, core_), *wind_);
     }
     else if (action_name == "open-torrent")
     {
@@ -1346,9 +1326,7 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
     }
     else if (action_name == "show-stats")
     {
-        auto dialog = std::shared_ptr<StatsDialog>(StatsDialog::create(*wind_, core_));
-        gtr_window_on_close(*dialog, [dialog]() mutable { dialog.reset(); });
-        dialog->show();
+        gtr_present_dialog(StatsDialog::create(core_), *wind_);
     }
     else if (action_name == "donate")
     {
@@ -1373,9 +1351,7 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
 
         if (!ids.empty())
         {
-            auto w = std::shared_ptr<RelocateDialog>(RelocateDialog::create(*wind_, core_, ids));
-            gtr_window_on_close(*w, [w]() mutable { w.reset(); });
-            w->show();
+            gtr_present_dialog(RelocateDialog::create(core_, ids), *wind_);
         }
     }
     else if (auto const method = action_name_to_torrent_rpc_method(action_name.raw()))

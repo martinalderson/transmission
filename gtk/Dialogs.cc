@@ -6,22 +6,66 @@
 
 #include "Session.h"
 #include "Utils.h"
+#include <adwaita.h>
 
 #include <glibmm/i18n.h>
 #include <glibmm/ustring.h>
-#include <gtkmm/messagedialog.h>
 
 #include <fmt/format.h>
 
 #include <memory>
+#include <string_view>
+#include <utility>
 #include <vector>
 
-/***
-****
-***/
+namespace
+{
+
+auto constexpr ConfirmResponse = "confirm";
+
+} // namespace
+
+void gtr_confirm(
+    Gtk::Widget& parent,
+    Glib::ustring const& heading,
+    Glib::ustring const& body,
+    Glib::ustring const& confirm_label,
+    GtrConfirmStyle style,
+    std::function<void()> on_confirm)
+{
+    auto* const dialog = ADW_ALERT_DIALOG(adw_alert_dialog_new(heading.c_str(), body.empty() ? nullptr : body.c_str()));
+    adw_alert_dialog_add_responses(dialog, "cancel", _("_Cancel"), ConfirmResponse, confirm_label.c_str(), nullptr);
+    adw_alert_dialog_set_response_appearance(
+        dialog,
+        ConfirmResponse,
+        style == GtrConfirmStyle::Destructive ? ADW_RESPONSE_DESTRUCTIVE : ADW_RESPONSE_SUGGESTED);
+    adw_alert_dialog_set_default_response(dialog, style == GtrConfirmStyle::Destructive ? "cancel" : ConfirmResponse);
+    adw_alert_dialog_set_close_response(dialog, "cancel");
+
+    adw_alert_dialog_choose(
+        dialog,
+        parent.gobj(),
+        nullptr,
+        [](GObject* source, GAsyncResult* result, gpointer user_data)
+        {
+            auto const callback = std::unique_ptr<std::function<void()>>(static_cast<std::function<void()>*>(user_data));
+            if (std::string_view{ adw_alert_dialog_choose_finish(ADW_ALERT_DIALOG(source), result) } == ConfirmResponse)
+            {
+                (*callback)();
+            }
+        },
+        new std::function<void()>(std::move(on_confirm)));
+}
+
+void gtr_alert(Gtk::Widget& parent, Glib::ustring const& heading, Glib::ustring const& body)
+{
+    auto* const dialog = adw_alert_dialog_new(heading.c_str(), body.empty() ? nullptr : body.c_str());
+    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "close", _("_Close"));
+    adw_dialog_present(dialog, parent.gobj());
+}
 
 void gtr_confirm_remove(
-    Gtk::Window& parent,
+    Gtk::Widget& parent,
     Glib::RefPtr<Session> const& core,
     std::vector<tr_torrent_id_t> const& torrent_ids,
     bool delete_files)
@@ -101,36 +145,17 @@ void gtr_confirm_remove(
         }
     }
 
-    auto d = std::make_shared<Gtk::MessageDialog>(
+    gtr_confirm(
         parent,
-        fmt::format("<big><b>{}</b></big>", primary_text),
-        true /*use_markup*/,
-        Gtk::MessageType::WARNING,
-        Gtk::ButtonsType::NONE,
-        true /*modal*/);
-
-    if (!secondary_text.empty())
-    {
-        d->set_secondary_text(secondary_text, true);
-    }
-
-    d->add_button(_("_Cancel"), Gtk::ResponseType::CANCEL);
-    d->add_button(delete_files ? _("_Delete") : _("_Remove"), Gtk::ResponseType::ACCEPT);
-    d->set_default_response(Gtk::ResponseType::CANCEL);
-
-    d->signal_response().connect(
-        [d, core, torrent_ids, delete_files](int response) mutable
+        primary_text,
+        secondary_text,
+        delete_files ? _("_Delete") : _("_Remove"),
+        GtrConfirmStyle::Destructive,
+        [core, torrent_ids, delete_files]()
         {
-            if (response == Gtk::ResponseType::ACCEPT)
+            for (auto const id : torrent_ids)
             {
-                for (auto const id : torrent_ids)
-                {
-                    core->remove_torrent(id, delete_files);
-                }
+                core->remove_torrent(id, delete_files);
             }
-
-            d.reset();
         });
-
-    d->show();
 }

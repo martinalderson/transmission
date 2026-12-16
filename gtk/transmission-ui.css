@@ -129,3 +129,8 @@ frame > grid {
 frame + frame {
     margin-top: 6px;
 }
+
+/* File and folder choosers shown as row suffixes */
+row .tr-path-button {
+  font-weight: normal;
+}

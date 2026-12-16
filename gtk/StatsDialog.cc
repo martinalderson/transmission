@@ -5,21 +5,20 @@
 
 #include "StatsDialog.h"
 
+#include "Dialogs.h"
 #include "PrefsDialog.h"
 #include "Session.h"
 #include "Utils.h"
 
+#include <giomm/simpleactiongroup.h>
 #include <glibmm/i18n.h>
 #include <glibmm/main.h>
 #include <glibmm/ustring.h>
 #include <gtkmm/label.h>
-#include <gtkmm/messagedialog.h>
 
 #include <fmt/format.h>
 
 #include <memory>
-
-static auto constexpr TR_RESPONSE_RESET = 1;
 
 class StatsDialog::Impl
 {
@@ -33,7 +32,7 @@ public:
 
 private:
     bool updateStats();
-    void dialogResponse(int response);
+    void confirm_reset();
 
 private:
     StatsDialog& dialog_;
@@ -49,7 +48,7 @@ private:
     Gtk::Label* all_ratio_lb_;
     Gtk::Label* all_time_lb_;
 
-    Gtk::Label* all_sessions_lb_;
+    AdwPreferencesGroup* total_group_;
 
     sigc::connection update_stats_tag_;
 };
@@ -83,7 +82,7 @@ bool StatsDialog::Impl::updateStats()
     setLabelFromRatio(one_ratio_lb_, stats.ratio);
 
     stats = tr_sessionGetCumulativeStats(core_->get_session());
-    setLabel(all_sessions_lb_, startedTimesText(stats.sessionCount));
+    adw_preferences_group_set_description(total_group_, startedTimesText(stats.sessionCount).c_str());
     setLabel(all_up_lb_, tr_strlsize(stats.uploadedBytes));
     setLabel(all_down_lb_, tr_strlsize(stats.downloadedBytes));
     setLabel(all_time_lb_, tr_format_time(stats.secondsActive));
@@ -97,58 +96,34 @@ StatsDialog::Impl::~Impl()
     update_stats_tag_.disconnect();
 }
 
-void StatsDialog::Impl::dialogResponse(int response)
+void StatsDialog::Impl::confirm_reset()
 {
-    if (response == TR_RESPONSE_RESET)
-    {
-        auto w = std::make_shared<Gtk::MessageDialog>(
-            dialog_,
-            _("Reset your statistics?"),
-            false,
-            Gtk::MessageType::QUESTION,
-            Gtk::ButtonsType::NONE,
-            true);
-        w->add_button(_("_Cancel"), Gtk::ResponseType::CANCEL);
-        w->add_button(_("_Reset"), TR_RESPONSE_RESET);
-        w->set_secondary_text(
-            _("These statistics are for your information only. "
-              "Resetting them doesn't affect the statistics logged by your BitTorrent trackers."));
-        w->signal_response().connect(
-            [this, w](int inner_response) mutable
-            {
-                if (inner_response == TR_RESPONSE_RESET)
-                {
-                    tr_sessionClearStats(core_->get_session());
-                    updateStats();
-                }
-                w.reset();
-            });
-        w->show();
-    }
-
-    if (response == Gtk::ResponseType::CLOSE)
-    {
-        dialog_.close();
-    }
+    gtr_confirm(
+        dialog_.widget(),
+        _("Reset Your Statistics?"),
+        _("These statistics are for your information only. "
+          "Resetting them doesn't affect the statistics logged by your BitTorrent trackers."),
+        _("_Reset"),
+        GtrConfirmStyle::Destructive,
+        [this]()
+        {
+            tr_sessionClearStats(core_->get_session());
+            updateStats();
+        });
 }
 
-StatsDialog::StatsDialog(
-    BaseObjectType* cast_item,
-    Glib::RefPtr<Gtk::Builder> const& builder,
-    Gtk::Window& parent,
-    Glib::RefPtr<Session> const& core)
-    : Gtk::Dialog(cast_item)
+StatsDialog::StatsDialog(Glib::RefPtr<Gtk::Builder> const& builder, Glib::RefPtr<Session> const& core)
+    : AdwDialogOwner(builder, "StatsDialog")
     , impl_(std::make_unique<Impl>(*this, builder, core))
 {
-    set_transient_for(parent);
 }
 
 StatsDialog::~StatsDialog() = default;
 
-std::unique_ptr<StatsDialog> StatsDialog::create(Gtk::Window& parent, Glib::RefPtr<Session> const& core)
+std::unique_ptr<StatsDialog> StatsDialog::create(Glib::RefPtr<Session> const& core)
 {
     auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("StatsDialog.ui"));
-    return std::unique_ptr<StatsDialog>(gtr_get_widget_derived<StatsDialog>(builder, "StatsDialog", parent, core));
+    return std::make_unique<StatsDialog>(builder, core);
 }
 
 StatsDialog::Impl::Impl(StatsDialog& dialog, Glib::RefPtr<Gtk::Builder> const& builder, Glib::RefPtr<Session> const& core)
@@ -162,10 +137,11 @@ StatsDialog::Impl::Impl(StatsDialog& dialog, Glib::RefPtr<Gtk::Builder> const& b
     , all_down_lb_(gtr_get_widget<Gtk::Label>(builder, "total_downloaded_value_label"))
     , all_ratio_lb_(gtr_get_widget<Gtk::Label>(builder, "total_ratio_value_label"))
     , all_time_lb_(gtr_get_widget<Gtk::Label>(builder, "total_duration_value_label"))
-    , all_sessions_lb_(gtr_get_widget<Gtk::Label>(builder, "start_count_label"))
+    , total_group_(ADW_PREFERENCES_GROUP(gtr_get_widget<Gtk::Widget>(builder, "total_group")->gobj()))
 {
-    dialog_.set_default_response(Gtk::ResponseType::CLOSE);
-    dialog_.signal_response().connect(sigc::mem_fun(*this, &Impl::dialogResponse));
+    auto actions = Gio::SimpleActionGroup::create();
+    actions->add_action("reset", [this]() { confirm_reset(); });
+    dialog_.widget().insert_action_group("stats", actions);
 
     updateStats();
     update_stats_tag_ = Glib::signal_timeout().connect_seconds(
