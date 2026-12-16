@@ -19,6 +19,7 @@
 #include <giomm/file.h>
 #include <glibmm/i18n.h>
 #include <gtkmm/button.h>
+#include <gtkmm/dialog.h> /* Gtk::ResponseType */
 #include <gtkmm/entry.h>
 #include <gtkmm/filefilter.h>
 

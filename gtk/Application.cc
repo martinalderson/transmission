@@ -1396,11 +1396,10 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
     {
         if (prefs_ == nullptr)
         {
-            prefs_ = PrefsDialog::create(*wind_, core_);
-            gtr_window_on_close(*prefs_, [this]() { prefs_.reset(); });
+            prefs_ = PrefsDialog::create(core_);
+            prefs_->signal_closed().connect([this]() { prefs_.reset(); });
+            prefs_->present(*wind_);
         }
-
-        gtr_window_present(prefs_);
     }
     else if (action_name == "toggle-message-log")
     {

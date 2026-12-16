@@ -134,3 +134,9 @@ frame + frame {
 row .tr-path-button {
   font-weight: normal;
 }
+
+/* Text views shown on a card take the card's background */
+textview.tr-card-text,
+textview.tr-card-text > text {
+  background: none;
+}
